@@ -1303,7 +1303,7 @@ export function buildSection(sec, header, blocks, opts = {}) {
   const settle = (next) => {
     if (!prev) return;
     if (hold >= 0) for (let k = hold; k < out.length - 1; k++) out[k] = out[k].replace(/^(<hp:p\b[^>]*?paraPrIDRef=")(\d+)/, (_, a, pp) => a + H.keepNext(pp));
-    const isHead = ["chapter", "sub", "attach"].includes(prev.t) || (prev.t === "item" && prev.depth === 0 && next && !(next.t === "item" && next.depth === 0));
+    const isHead = ["chapter", "sub", "attach"].includes(prev.t) || (prev.t === "item" && prev.depth === 0 && next && !["chapter", "sub", "attach"].includes(next.t) && !(next.t === "item" && next.depth === 0));
     hold = isHead && next ? out.length - 1 : -1;
   };
   for (const b of blocks) {
