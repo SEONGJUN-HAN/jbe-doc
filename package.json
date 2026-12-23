@@ -10,7 +10,7 @@
   },
   "scripts": {
     "check": "node test/check.mjs && node test/check-parts.mjs && node test/check-own.mjs",
-    "check:hangul": "node test/check-hangul.mjs",
+    "check:hangul": "node test/check-hangul.mjs && node test/check-onepage.mjs",
     "sync-parts": "node scripts/sync-parts.mjs"
   },
   "dependencies": {

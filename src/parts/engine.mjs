@@ -477,7 +477,7 @@ export function parseMd(md) {
     else if ((m = line.match(/^#\s+(.*)$/))) blocks.push({ t: "title", text: m[1] });
     else if ((m = line.match(/^##\s+(.*)$/))) blocks.push({ t: "chapter", text: m[1] });
     else if ((m = line.match(/^###\s+(.*)$/))) blocks.push({ t: "sub", text: m[1] });
-    else if ((m = line.match(/^#{4,}\s+(.*)$/))) blocks.push({ t: "item", depth: 0, text: m[1] });
+    else if ((m = line.match(/^#{4,}\s+(.*)$/))) blocks.push({ t: "item", depth: 0, text: m[1], top: true });
     else if ((m = line.match(/^>\s?(.*)$/))) blocks.push({ t: "summary", text: m[1] });
     else if ((m = line.match(/^\s*※\s*(.*)$/))) blocks.push({ t: "note", text: m[1] });
     else if ((m = line.match(/^(\s*)[-*+]\s+(.*)$/))) blocks.push({ t: "item", depth: 1 + Math.floor(m[1].replace(/\t/g, "  ").length / 2), text: m[2] });
@@ -573,6 +573,12 @@ export function buildSection(sec, header, blocks, opts = {}) {
   const path = PA[scheme].length ? PA[scheme] : PA[scheme === "number" ? "symbol" : "number"];
   let chain = path.map((k) => R[k]).filter(Boolean);
   if (!chain.length) throw new Error("견본에서 항목 문단(기호로 시작하는 줄)을 찾지 못했습니다.");
+  // 한 장 보고서: 번호 대신 (□) ○ - · 기호. 글꼴·크기는 본문 항목 그대로
+  if (opts.onePage) {
+    const base = chain[1] || chain[0], top = blocks.some((b) => b.t === "item" && b.top);
+    const sy = ["○", "-", "·"].map((sym, k) => ({ ...base, lead: "  ".repeat(k) + (top ? " " : ""), sym, kind: "s", gap: " " }));
+    chain = top ? [{ ...chain[0], lead: "", sym: "□", kind: "s", gap: " " }, ...sy] : sy;
+  }
   const extraSyms = ["·", "◦", "∙", "-"];
   const NUMFMT = { n1: (n) => n + ".", n2: (n) => HANGUL_SEQ[(n - 1) % 14] + ".", n3: (n) => n + ")", n4: (n) => HANGUL_SEQ[(n - 1) % 14] + ")",
     n5: (n) => "(" + n + ")", n6: (n) => "(" + HANGUL_SEQ[(n - 1) % 14] + ")", n7: (n) => String.fromCharCode(0x2460 + Math.min(n, 20) - 1) };
@@ -721,7 +727,7 @@ export function buildSection(sec, header, blocks, opts = {}) {
       return p.replace(/(<hp:run charPrIDRef=")(\d+)"/g, (_, a, cp) => `${a}${H.squeeze(cp, -ds, dr)}"`);
     });
   };
-  const fitCells = (cells) => cells.map((c) => ({ ...c, tc: fitTc(c.tc, c.w) }));
+  const fitCells = (cells) => cells.map((c) => ({ ...c, tc: c.loose ? c.tc : fitTc(c.tc, c.w) }));
   // 2~6단계 절차: 3단계(4단계 이상은 4단계) 상자의 단계 칸·화살표 칸을 단계 수만큼 복제해 폭을 나눈다
   // 머리에 '시기'·'담당' 따위를 적으면(:::절차 시기) 줄마다 마지막 칸을 상자 맨 아랫줄에 따로 둔다
   const stepBlock = (lines, label) => {
@@ -913,7 +919,7 @@ export function buildSection(sec, header, blocks, opts = {}) {
           if (o.cp) tc = tc.replace(/charPrIDRef="\d+"/g, `charPrIDRef="${o.cp}"`);
           tc = tc.replace(/^(<hp:tc\b[^>]*?borderFillIDRef=")\d+/, `$1${bf}`);
           const c0 = colOf(a), c1 = colOf(b);
-          return { tc, c: c0, r, w: xs[c1] - xs[c0], h, cs: c1 - c0, rs: o.rs || 1 };
+          return { tc, c: c0, r, w: xs[c1] - xs[c0], h, cs: c1 - c0, rs: o.rs || 1, loose: o.loose };
         });
         return assembleTable(x, fitCells(out));
       },
@@ -1024,7 +1030,12 @@ export function buildSection(sec, header, blocks, opts = {}) {
     const rows = lines.map(splitRow).filter((r) => r.some(Boolean)).map((r) => [r[0].replace(/^\d+[.)]\s*/, ""), ...r.slice(1).filter(Boolean)]);
     if (rows.length > 9) warnings.push("추진 과제가 9개를 넘어 표가 길어짐");
     const heads = (label || "").split("|").map((s) => s.trim());
-    const nw = Math.round(W * 0.06), tw = Math.round(W * 0.36), x0 = tw + 500, G = lineGrid(W, K.blankBf, K.lineBf);
+    const nw = Math.round(W * 0.06);
+    // 세부가 길어 줄이 접히면(질문지 등) 이름 칸을 낱말이 들어갈 만큼만 남기고 세부 칸을 넓힌다
+    const bw = (s, tc) => wOf(s, cpOf(tc)) * 1.08 + 1500, long = Math.max(0, ...rows.flatMap((r) => r.slice(1).map((t) => bw("1-1. " + t, K.bodyP.xml))));
+    const word = Math.max(...rows.map((r) => r[0]).concat(heads[0] || "").flatMap((s) => s.split(/\s+/)).map((s) => bw(s, K.headP.xml)));
+    const loose = long > W * 0.64 - 500;   // 어차피 줄이 접히는 표에서는 일부만 자간을 좁히지 않고 줄을 나눈다
+    const tw = Math.round(loose ? Math.min(W * 0.36, Math.max(W * 0.2, nw + word)) : W * 0.36), x0 = tw + 500, G = lineGrid(W, K.blankBf, K.lineBf);
     G.rect(0, tw, 0, 1); G.rect(x0, W, 0, 1);
     G.cell(K.headP, 0, tw, 0, K.headP.h, { text: heads[0] || "추진 과제", fill: K.fillBf }); G.cell(K.blankP, tw, x0, 0, K.headP.h);
     G.cell(K.headP, x0, W, 0, K.headP.h, { text: heads[1] || "주요 추진 내용", fill: K.fillBf });
@@ -1033,8 +1044,8 @@ export function buildSection(sec, header, blocks, opts = {}) {
       G.cell(K.blankP, 0, W, g, 500);
       const h = Math.max(Math.round(K.headP.h * 1.3), textH(K.bodyP.xml, det.map((d) => d.join("")), W - x0), textH(K.headP.xml, [name], tw - nw));
       G.rect(0, nw, r, r + 1); G.rect(nw, tw, r, r + 1); G.rect(x0, W, r, r + 1);
-      G.cell(K.headP, 0, nw, r, h, { text: String(i + 1), fill: D.fill, cp: D.cp }); G.cell(K.headP, nw, tw, r, h, { text: name });
-      G.cell(K.blankP, tw, x0, r, h); G.cell(K.bodyP, x0, W, r, h, { rows: det });
+      G.cell(K.headP, 0, nw, r, h, { text: String(i + 1), fill: D.fill, cp: D.cp }); G.cell(K.headP, nw, tw, r, h, { text: name, loose });
+      G.cell(K.blankP, tw, x0, r, h); G.cell(K.bodyP, x0, W, r, h, { rows: det, loose });
     });
     return G.build(K.x);
   };
@@ -1247,7 +1258,14 @@ export function buildSection(sec, header, blocks, opts = {}) {
     // 구역 설정(secPr) run을 제목 문단 앞에 붙인다 (제목 문단이 첫 문단이면 이미 들어 있음)
     let x = setBreak(fillTitle(roleXml("제목", A.titleIdx)), false);
     if (A.titleIdx !== 0 || hasPart("제목")) x = x.replace(/^(<hp:p\b[^>]*>)/, `$1${secPrRuns}`);
+    if (opts.onePage) {
+      // 제목은 한 줄에 맞추고(긴 제목은 글자를 줄임), 기관명·날짜는 그 아래 오른쪽에 한 줄
+      const p = (x.match(/<hp:p\b[^>]*>(?:(?!<hp:p\b)[\s\S])*?<\/hp:p>/g) || []).find((q) => title && textOf(q).trim() === title.trim());
+      if (p) { const f = Math.max(0.65, Math.min(1, 45000 / (wOf(title, cpOf(p)) * 1.03))); if (f < 1) x = x.replace(p, p.replace(/(<hp:run charPrIDRef=")(\d+)/g, (_, a, cp) => a + H.scaled(cp, f))); }
+    }
     out.push(x);
+    const by = opts.onePage ? [opts.onePage.org, opts.onePage.date].filter(Boolean).join(", ") : "";
+    if (by) out.push(`<hp:p id="2147483648" paraPrIDRef="${H.align(H.withIntent(chain[0].pp, 0), "RIGHT")}" styleIDRef="0" pageBreak="0" columnBreak="0" merged="0"><hp:run charPrIDRef="${H.houseChar(chain[0].bodyCp, chain[0].bodyCp, 1200)}"><hp:t>${esc(`(${by})`)}</hp:t></hp:run></hp:p>`);
   }
   if (A.orgIdx > 0) {
     let x = clone(A.orgIdx);
@@ -1326,7 +1344,7 @@ export function buildSection(sec, header, blocks, opts = {}) {
       counters.length = 0; firstInChapter = true; continue;
     }
     if (b.t === "item") {
-      if (b.depth === 0 && !firstInChapter && opts.spaceBetweenTop !== false) out.push(spacer());
+      if (b.depth === 0 && !firstInChapter && !opts.onePage && opts.spaceBetweenTop !== false) out.push(spacer());
       const lv = levelOf(b.depth);
       out.push(itemXml(lv, numSym(lv, b.depth), b.text));
       firstInChapter = false; lastDepth = b.depth; continue;
@@ -1465,7 +1483,12 @@ function buildTable(px, rows, H) {
   const w = [];
   for (let c = 0; c < nC; c++) w.push(Math.max(6, ...rows.map((r) => [...(r[c] || "")].reduce((a, ch) => a + (ch.charCodeAt(0) > 255 ? 2 : 1), 0))));
   const sw = w.reduce((a, b) => a + b, 0);
-  const widths = w.map((x) => Math.round((totalW * x) / sw));
+  let widths = w.map((x) => Math.round((totalW * x) / sw));
+  // 긴 글 칸 옆의 짧은 칸('배점' '100점')이 낱말 중간에서 쪼개지지 않게: 짧은 칸은 글 전체, 긴 칸은 가장 긴 낱말만큼 폭을 보장
+  const cellW = (s) => [...s].reduce((a, ch) => a + (ch.charCodeAt(0) > 255 ? 2 : 1), 0) * 575 + 1300;
+  const min = w.map((x, c) => Math.max(...rows.map((r) => { const t = (r[c] || "").replace(/\*\*/g, ""); return x <= 16 ? cellW(t) : Math.max(...t.split(/\s+/).map(cellW)); })));
+  const lack = widths.reduce((a, x, c) => a + Math.max(0, min[c] - x), 0), spare = widths.reduce((a, x, c) => a + Math.max(0, x - min[c]), 0);
+  if (lack > 0 && spare >= lack) widths = widths.map((x, c) => (x < min[c] ? min[c] : Math.round(x - ((x - min[c]) * lack) / spare)));
   widths[nC - 1] += totalW - widths.reduce((a, b) => a + b, 0);
   let totalH = 0;
   const trXml = rows.map((cells, r) => {
@@ -1500,6 +1523,23 @@ function buildTable(px, rows, H) {
   const firstTr = inner.indexOf("<hp:tr>");
   const head = inner.slice(0, firstTr).replace(/(<hp:sz width="\d+" widthRelTo="\w+" height=")\d+/, `$1${totalH}`);
   return px.slice(0, start) + newOpen + head + trXml.join("") + "</hp:tbl>" + px.slice(end);
+}
+
+// ───────────── 한 장 보고서: 빈틈 좁히기 ─────────────
+// 문서 전체를 같은 비율로 좁힌다(일부만 좁히면 부품끼리 달라 보인다). 글자 크기는 건드리지 않는다.
+export const TIGHT = [[160, 1], [155, 0.92], [150, 0.84], [142, 0.72], [134, 0.6], [126, 0.48]];   // [줄 간격 %, 빈 줄·칸 높이 배율]
+function tighten(sec, H, k) {
+  const [ls, air] = TIGHT[k], floor = Math.round(1100 * ls / 100) + 60;   // 칸은 글자 한 줄 높이 아래로 줄이지 않는다
+  sec = sec.replace(/(<hp:margin header=")\d+(" footer=")\d+("[^>]*? top=")\d+(" bottom=")\d+/, "$11417$21417$32834$42834");
+  if (!k) return sec;
+  H.xml = H.xml.replace(/<hh:lineSpacing type="PERCENT" value="(\d+)"/g, (m, v) => (+v > ls && +v <= 180 ? m.replace(/value="\d+"/, `value="${ls}"`) : m));
+  splitTopParas(sec).map((p) => p.xml).forEach((x, i) => {
+    let y = x;
+    if (!/<hp:(tbl|secPr|pic)\b/.test(x) && !textOf(x).trim()) y = x.replace(/(<hp:run charPrIDRef=")(\d+)/g, (_, a, cp) => a + H.scaled(cp, air));
+    else if (i && /<hp:tbl\b/.test(x) && !/^\s*</.test(textOf(x).replace(/&lt;/g, "<"))) y = x.replace(/(<hp:cellSz width="\d+" height=")(\d+)/g, (_, a, h) => a + (+h > floor ? Math.max(floor, Math.round(+h * air)) : h));
+    if (y !== x) sec = sec.replace(x, () => y);
+  });
+  return sec;
 }
 
 // ───────────── 표 칸 안 줄 위치(lineseg) ─────────────
@@ -1596,6 +1636,7 @@ export async function fillTemplate(JSZip, templateBytes, md, opts = {}) {
   }
   if (frontData.cover || frontData.toc) Object.assign(frontData, { org: fr.org, date: fr.date });
   const r = buildSection(sec, header, blocks, { ...opts, blockData, frontData });
+  if (opts.onePage) r.xml = tighten(r.xml, header, opts.onePage.tight || 0);
   zip.file(secName, addCellLinesegs(r.xml, header.xml));
   zip.file("Contents/header.xml", header.xml);
   // 다른 구역(section1..)은 견본 내용이라 지운다

@@ -13,6 +13,18 @@ try {
     foreach ($n in (Get-Item $key).GetValueNames()) { if ($h.RegisterModule('FilePathCheckDLL', $n)) { $ok = $true; break } }
   }
   if (-not $ok) { 'error=nomodule'; exit 0 }
+  # Count mode: JBE_FILE is a folder with 0.hwpx, 1.hwpx, ... (loosest first). Stops at the first file within JBE_GOAL pages.
+  if ($env:JBE_MODE -eq 'count') {
+    for ($i = 0; Test-Path (Join-Path $env:JBE_FILE "$i.hwpx"); $i++) {
+      if (-not $h.Open((Join-Path $env:JBE_FILE "$i.hwpx"), '', 'forceopen:true')) { 'error=open'; exit 0 }
+      [void]$h.HAction.Run('MoveDocEnd')
+      $n = $h.PageCount
+      "count=$n"
+      [void]$h.Clear(1)
+      if ($n -le [int]$env:JBE_GOAL) { break }
+    }
+    exit 0
+  }
   if (-not $h.Open($env:JBE_FILE, '', 'forceopen:true')) { 'error=open'; exit 0 }
   # Without this, pages may come out blank or half drawn (layout is still running)
   [void]$h.HAction.Run('MoveDocEnd')

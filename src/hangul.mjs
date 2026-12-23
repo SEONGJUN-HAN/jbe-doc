@@ -1,7 +1,7 @@
 // 실제 한글로 문서를 열어 쪽 그림(PNG)과 PDF를 뽑는다. 윈도우 + 한글이 있을 때만 된다.
 // 원본은 건드리지 않게 임시 폴더에 복사해서 연다.
 import { execFile, spawn } from "node:child_process";
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, extname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -64,6 +64,19 @@ function run(env, timeoutMs, base) {
       resolve(out);
     });
   });
+}
+
+/** 여유 있는 것부터 넣은 HWPX들의 쪽수. 한글을 한 번만 켜고, goal쪽 이하가 나오면 거기서 멈춘다 → [2, 2, 1] */
+export async function countPages(buffers, { goal = 1, timeoutMs = 45000, baseEnv = windowsEnv() } = {}) {
+  if (process.platform !== "win32") throw new Error("한글로 확인하기는 윈도우에서만 됩니다");
+  const dir = mkdtempSync(join(tmpdir(), "jbe-one-"));
+  try {
+    buffers.forEach((b, i) => writeFileSync(join(dir, i + ".hwpx"), b));
+    const out = await run({ JBE_MODE: "count", JBE_GOAL: String(goal), JBE_FILE: dir }, timeoutMs, baseEnv);
+    return [...out.matchAll(/^count=(\d+)/gm)].map((m) => +m[1]);
+  } finally {
+    rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+  }
 }
 
 /** { total, pages: [{ page, png(Buffer) }], pdf: 저장한 경로|null } */

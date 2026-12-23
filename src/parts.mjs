@@ -4,7 +4,9 @@
 import JSZip from "jszip";
 import { lintMarkdown } from "./lint.mjs";
 import { validateHwpx } from "./validate.mjs";
-import { fillTemplate, parseMd } from "./parts/engine.mjs";
+import { fillTemplate, parseMd, TIGHT } from "./parts/engine.mjs";
+import { countPages } from "./hangul.mjs";
+import { readReport, strayNumbers } from "./read.mjs";
 import { PRESET_FILES, PRESET_BLOCKS, PRESET_FRONT } from "./parts/preset.mjs";
 
 export const FRONTS = ["표지목차", "표지", "목차", "없음"];
@@ -113,6 +115,23 @@ export const PARTS_GUIDE = `깔끔 보고서 — 실제 공문서에서 뽑은 �
 과제 | 맞춤형 지원
 :::
 
+[한 장 보고서] generate_jbe_onepage. 부품과 문법은 위와 같고 표지·목차 없이 A4 한 쪽에 맞춘다.
+쓰임은 두 가지다. 어느 쪽인지 말이 없으면, 완성된 보고서가 있으면 (가), 없으면 (나)로 본다.
+(가) 요약 보고 — 정식 보고서를 만든 뒤 한 쪽으로 줄일 때
+  - 원본이 파일이면 read_jbe_report로 먼저 읽고(사용자가 한글에서 고친 내용까지 반영됨), 만들 때 source_path에 같은 파일을 넣어 숫자를 대조한다
+  - 제목은 원본 제목 뒤에 "(요약)". 장 3~5개로 다시 묶되 원본의 장 순서를 따른다
+  - 남길 것: 목적, 핵심 과제, 일정, 예산 합계, 요청 사항. 뺄 것: 근거 법령 나열, 세부 운영 방법, 서식, 붙임
+  - 부품 상자·표는 합쳐 2~3개. 원본의 상자를 모두 옮기지 말고 전체가 보이는 것(추진과제·절차 시기·예산)을 고른다
+(나) 간이 보고 — 간단한 사안을 처음부터 한 쪽으로 알릴 때
+  - 장 2~4개: 보고 내용(무슨 일인지)·조치 사항(또는 검토 의견)·향후 계획. 결정이 필요하면 마지막 장을 "결정 요청 사항"으로 둔다
+  - 부품 상자·표는 없거나 1개. 사안이 작으면 반 쪽이어도 된다. 빈 곳을 채우려고 배경이나 기대 효과를 지어내지 않는다
+  - 첫 줄 목적(>)은 "~을 보고하고자 함"처럼 결론이 드러나게 쓴다
+두 쓰임 모두
+- 장마다 항목 2~3줄, 한 항목은 되도록 한 줄. 본문에 ###은 쓰지 않는다
+- 함께 나눠 줄 자료(질문지·점검표·명단)가 있으면 "## 붙임 1. 제목"으로 뒤에 둔다(2개까지). 붙임도 하나에 한 쪽으로 맞춘다
+- 항목 기호는 "- " → ○, "  - " → -, "    - " → · 로 자동
+- 원본·메모에 없는 내용은 더하지 않는다
+
 [문장] 개조식 명사형(~함, ~임, ~ 추진). **굵게**는 몇 군데만. 날짜는 "2026. 10. 13.(화)".
 자료에 없는 숫자·이름·사실은 지어내지 말고 "○○"로 비운다.`;
 
@@ -140,25 +159,48 @@ export function checkMarkdown(md) {
 
 /** 마크다운 → { buffer, warnings }. front: 표지목차|표지|목차|없음 */
 export async function generateParts(markdown, { front = "표지목차", org, date } = {}) {
-  const md = markdown.replace(/^\uFEFF/, "").replace(/\r\n?/g, "\n").replace(/\u00A0/g, " ").replace(/[\u200B\u0000-\u0008\u000B\u000C\u000E-\u001F]/g, "").trim() + "\n";
-  const errors = checkMarkdown(md);
-  if (errors.length) throw new Error("마크다운을 고쳐 주세요\n- " + errors.join("\n- "));
-
-  const dec = (k) => new Uint8Array(Buffer.from(PRESET_FILES[k], "base64"));
-  const blocks = {};
-  for (const [role, [file, idx]] of Object.entries(PRESET_BLOCKS)) blocks[role] = { bytes: dec(file), idx };
   const f = { org, date };
   if (front.includes("표지")) f.cover = dec(PRESET_FRONT.cover);
   if (front.includes("목차")) f.toc = dec(PRESET_FRONT.toc);
-
-  const r = await fillTemplate(JSZip, dec("base"), md, { blocks, front: f });
-  const buffer = Buffer.from(r.bytes);
-  const issues = await validateHwpx(buffer);
-  if (issues.length) throw new Error("만든 파일이 HWPX 구조 검사를 통과하지 못함\n- " + issues.slice(0, 10).join("\n- "));
-
-  const warnings = [...r.warnings];
+  const { buffer, warnings, md } = await build(cleanMd(markdown), { front: f });
   if (f.cover && !org) warnings.push("표지 기관명을 비워 둠(org로 지정)");
   if (f.toc) warnings.push("목차 쪽 번호는 비어 있음. 한글에서 마지막에 입력");
   warnings.push(...lintMarkdown(md));
   return { buffer, warnings };
+}
+
+/** 한 장 보고서 → { buffer, warnings, pages }. 실제 한글로 쪽수를 재며 한 쪽에 들어가는 가장 여유 있는 간격을 고른다. pages: null이면 못 잼 */
+export async function generateOnePage(markdown, { org, date, sourcePath, count = countPages } = {}) {
+  const md = cleanMd(markdown);
+  const stray = sourcePath ? strayNumbers(md, await readReport(sourcePath)) : [];
+  const check = stray.length ? [`원본에 없는 숫자: ${stray.slice(0, 12).join(", ")}. 잘못 옮겼는지 원본과 맞춰 볼 것(합계처럼 새로 계산한 값이면 그대로 둠)`] : [];
+  // 붙임은 새 쪽에서 시작하므로, 전체가 1+붙임 수 쪽이면 본문도 붙임도 저마다 한 쪽이다
+  const goal = 1 + parseMd(md).filter((b) => b.t === "attach").length;
+  if (goal > 3) throw new Error("한 장 보고서의 붙임은 2개까지입니다. 더 필요하면 generate_jbe_parts_report를 쓰세요");
+  const make = (tight) => build(md, { onePage: { tight, org, date } });
+  const finish = (r, pages, more = []) => ({ buffer: r.buffer, pages, warnings: [...r.warnings, ...check, ...more, ...lintMarkdown(md)] });
+  const tries = [];
+  for (let k = 0; k < TIGHT.length; k++) tries.push(await make(k));
+  let n;
+  try { n = await count(tries.map((t) => t.buffer), { goal }); if (!n.length) throw new Error("쪽수를 받지 못함"); } catch (e) {
+    return finish(tries[2], null, [`한 쪽에 들어가는지 확인하지 못함(${e.message}). 한글에서 쪽수를 확인하고, 넘치면 내용을 줄이세요`]);
+  }
+  const k = n.findIndex((v) => v <= goal);
+  if (k >= 0) return finish(tries[k], n[k]);
+  return finish(tries.at(-1), n.at(-1), [`가장 촘촘히 해도 ${n.at(-1)}쪽임(목표 ${goal}쪽). 항목이나 부품을 줄여 다시 만드세요`]);
+}
+
+const dec = (k) => new Uint8Array(Buffer.from(PRESET_FILES[k], "base64"));
+const cleanMd = (markdown) => markdown.replace(/^\uFEFF/, "").replace(/\r\n?/g, "\n").replace(/\u00A0/g, " ").replace(/[\u200B\u0000-\u0008\u000B\u000C\u000E-\u001F]/g, "").trim() + "\n";
+
+async function build(md, opts) {
+  const errors = checkMarkdown(md);
+  if (errors.length) throw new Error("마크다운을 고쳐 주세요\n- " + errors.join("\n- "));
+  const blocks = {};
+  for (const [role, [file, idx]] of Object.entries(PRESET_BLOCKS)) blocks[role] = { bytes: dec(file), idx };
+  const r = await fillTemplate(JSZip, dec("base"), md, { blocks, ...opts });
+  const buffer = Buffer.from(r.bytes);
+  const issues = await validateHwpx(buffer);
+  if (issues.length) throw new Error("만든 파일이 HWPX 구조 검사를 통과하지 못함\n- " + issues.slice(0, 10).join("\n- "));
+  return { buffer, warnings: [...r.warnings], md };
 }
