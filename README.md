@@ -34,7 +34,31 @@ git이 없으면 GitHub 화면의 **Code → Download ZIP**으로 받아 원하�
 - Claude Code: `claude mcp get jbe-doc` → `Connected`
 - 대화에서 "깔끔 보고서 부품 목록 보여줘" → 부품과 작성법이 나오면 성공
 
-### 3단계. kordoc 추가 (선택)
+### 3단계. 한글 자동화 보안 모듈 등록
+한글이 "이 파일에 접근하도록 허용하시겠습니까?" 창을 띄우고 멈추지 않게 하는 한컴의 작은 파일(DLL)이다.
+등록하지 않아도 보고서는 만들어지지만, **목차 쪽 번호·한 장 맞춤·모양 점검·한글로 보기는 되지 않는다.**
+
+1. 이미 등록돼 있는지 본다(다른 한글 자동화 프로그램이 등록해 두었을 수 있다). `파일 있음: True`가 나오면 이 단계는 끝이다. 오류가 나거나 아무것도 안 나오면 2번으로 간다.
+   ```powershell
+   $k = Get-Item 'HKCU:\Software\HNC\HwpAutomation\Modules'; $k.GetValueNames() | ForEach-Object { "$_ → $($k.GetValue($_)) (파일 있음: $(Test-Path $k.GetValue($_)))" }
+   ```
+2. 한컴디벨로퍼의 [한글 오토메이션](https://developer.hancom.com/hwpautomation) 쪽 '보안 승인 모듈'에서 `보안모듈(Automation).zip`을 받아, 앞으로 옮기거나 지우지 않을 폴더에 푼다.
+3. 파워셸에서 첫 줄의 폴더만 실제 경로로 고쳐 실행한다. 관리자 권한은 필요 없다.
+   ```powershell
+   $folder = 'C:\HwpModule'
+   $dll = (Get-ChildItem $folder -Recurse -Filter 'FilePath*.dll' | Select-Object -First 1).FullName
+   $key = 'HKCU:\Software\HNC\HwpAutomation\Modules'
+   if (-not $dll) { 'DLL을 찾지 못함: 폴더를 확인하세요' } else {
+     if (-not (Test-Path $key)) { New-Item $key -Force | Out-Null }
+     New-ItemProperty $key -Name FilePathCheckerModule -Value $dll -Force | Out-Null
+   }
+   ```
+4. 1번 명령으로 다시 확인한 뒤, Claude에게 만든 보고서를 "한글로 확인해 줘"라고 한다. 쪽 그림이 나오면 성공이다.
+
+> 한컴은 한글 오토메이션을 **개인이 비상업적으로 쓸 때** 자유롭게 쓰도록 하고, 상업적으로 쓰려면 별도 승인을 받게 한다. 조건은 위 한컴 쪽에서 직접 확인한다.
+> 이 저장소는 보안 모듈을 포함하지 않는다.
+
+### 4단계. kordoc 추가 (선택)
 없어도 보고서를 만드는 데는 지장이 없다. 이럴 때 있으면 좋다.
 - 참고할 자료가 옛 한글 파일(HWP)·PDF·엑셀일 때(이름은 .hwpx인데 실제로는 HWP인 파일도 있다)
 - 한글이 없는 PC에서 미리보기를 할 때(근사치)
@@ -57,6 +81,7 @@ Claude Code에 아래를 그대로 붙여 넣는다.
 https://github.com/SEONGJUN-HAN/jbe-doc 의 README '설치' 절차대로 jbe-doc을 설치하고(kordoc은 보조로 함께)
 Claude Code(user 범위)와 Claude 데스크톱 앱 설정 양쪽에 MCP로 등록해 줘.
 설치 폴더는 C:\Users\<내 계정>\jbe-doc 으로 하고, 데스크톱 설정 파일은 고치기 전에 백업해 줘.
+한글 자동화 보안 모듈은 등록돼 있는지만 확인하고, 없으면 3단계를 내가 할 수 있게 안내해 줘.
 끝나면 claude mcp get 으로 연결을 확인해 줘.
 ```
 
@@ -68,7 +93,7 @@ Claude에게 "○○ 추진계획을 깔끔 보고서로 만들어 줘", "이 �
 
 - `generate_jbe_onepage`, `read_jbe_report` — 한 장 보고서와 원본 읽기(아래)
 - `view_in_hangul` — 만든 문서를 이 PC의 **실제 한글**로 열어 쪽 그림을 보여준다(`pdf_path`를 주면 PDF도 저장). 원본은 복사본으로 열어 건드리지 않는다.
-  윈도우·한글과, 한글 자동화 보안 모듈 등록(`HKCU\Software\HNC\HwpAutomation\Modules`)이 필요하다. 없으면 이유를 알려 준다.
+  윈도우·한글과, 한글 자동화 보안 모듈 등록(설치 3단계)이 필요하다. 없으면 이유를 알려 준다.
 
 ### 한 장 보고서
 
@@ -114,7 +139,7 @@ node test/validate.mjs test/out/*.hwpx  # hwpx 구조 검사
 
 ## 알려진 한계
 - 목차 쪽 번호는 만들 때 한 번 들어간다. 한글에서 내용을 고쳐 쪽이 밀리면 따라 바뀌지 않으므로 `view_in_hangul`로 다시 확인한다(틀린 줄을 알려 줌).
-- 한글이 없는 PC에서는 목차 쪽 번호를 비워 둔다.
+- 한글이 없거나 보안 모듈을 등록하지 않은 PC에서는 목차 쪽 번호를 비워 둔다.
 - 목차는 장까지만 나온다. 붙임은 제목만 싣는다.
 - kordoc 미리보기는 자간·장평과 '다음 문단과 함께'를 반영하지 않는다. 한글에서 확인한다.
 

@@ -9,7 +9,7 @@ import { fileURLToPath } from "node:url";
 const SCRIPT = join(dirname(fileURLToPath(import.meta.url)), "hangul.ps1");
 const WHY = {
   nohwp: "한글(한컴오피스)이 설치돼 있지 않거나 자동화를 쓸 수 없습니다",
-  nomodule: "한글 자동화 보안 모듈(FilePathCheckerModule)이 등록돼 있지 않습니다. 등록하지 않으면 한글이 접근 허용 창을 띄우고 멈춥니다",
+  nomodule: "한글 자동화 보안 모듈(FilePathCheckerModule)이 등록돼 있지 않습니다. 등록하지 않으면 한글이 접근 허용 창을 띄우고 멈춥니다. 등록 방법은 README 설치 3단계에 있습니다",
   open: "한글이 이 파일을 열지 못했습니다",
   pdf: "PDF로 저장하지 못했습니다",
   saved: "줄 배치를 읽지 못했습니다",
