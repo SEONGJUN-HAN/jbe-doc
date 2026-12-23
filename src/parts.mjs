@@ -144,7 +144,31 @@ export const PARTS_GUIDE = `깔끔 보고서 — 실제 공문서에서 뽑은 �
 - 표나 상자 전체의 근거가 같으면 바로 다음 줄에 표시만 한 줄로 적는다
 - 자료 이름은 아무 데나 한 줄로 풀이한다: {자료 가: 문서 제목(기관, 게시일)}. 파일이 있으면 {자료 가: 제목 @ C:\\폴더\\파일.hwpx}로 적어 숫자가 실제로 있는지 대조한다(hwpx·md·txt)
 - 같은 숫자가 다시 나오면 한 번만 적어도 된다. 날짜·연도에는 적지 않는다
-- 출처·쪽·기준을 모르면 비워 두거나 표시하지 않는다. 짐작으로 적지 않는다`;
+- 출처·쪽·기준을 모르면 비워 두거나 표시하지 않는다. 짐작으로 적지 않는다
+
+[딸린 문서] 완성된 보고서에서 이어 쓸 때. 먼저 read_jbe_report로 지금 파일을 읽고(사용자가 한글에서 고친 내용까지 반영됨), 만들 때 source_path에 그 파일을 넣어 숫자를 대조한다
+▸ 결과 보고서 — generate_jbe_parts_report. 제목은 계획서 제목의 "계획"을 "결과 보고"로
+  - 장: 추진 개요 / 추진 내용 / 추진 성과 / 문제점과 개선 방안 / 향후 계획. 계획서의 과제 이름과 순서를 그대로 따른다
+  - 계획과 견준다: "| 과제 | 계획 | 실적 | 비고 |" 표, 예산은 "| 구분 | 계획액 | 집행액 | 잔액 |" 표
+  - 계획서에 있는 값은 "계획" 칸에만 옮긴다. **실적·집행액·참여 인원·만족도는 사용자가 준 자료에 있을 때만 적고, 없으면 "○○"로 비운 뒤 무엇이 필요한지 사용자에게 묻는다.** 계획한 일을 한 일로 바꿔 쓰지 않는다
+▸ 회의 자료 — 한 쪽이면 generate_jbe_onepage, 길면 generate_jbe_parts_report(front "없음")
+  - 장: 회의 개요(일시·장소·참석) / 보고 사항 / 협의 사항 / 협조 요청. 협의 사항은 정해야 할 것을 물음이나 안(1안·2안)으로 적는다. 결정된 것처럼 쓰지 않는다
+▸ 시행 공문 — generate_jbe_letter. 문법이 다르다
+  # 제목 (예: 2027년 학교 업무 간소화 추진계획 안내)
+  수신: 관내 각급학교장
+  - 관련: ○○과-○○(2027. 1. 5.)
+  - 학교 업무 간소화 추진계획을 붙임과 같이 안내하오니, 기한까지 제출하여 주시기 바랍니다.
+    - 제출 기한: 2027. 1. 29.(금)
+    - 제출 방법: 업무관리시스템
+  붙임: 추진계획 1부.
+  - 항목 기호(1. 가. 1) 가))와 "끝."은 자동이니 쓰지 않는다. 하위는 공백 2칸씩. 표는 파이프 표
+  - 받는 쪽이 할 일·기한·방법만 짧게. 자세한 내용은 붙임으로 돌린다
+  - 문서번호·기한·담당자를 모르면 "○○"로 비운다
+
+[고친 파일 이어받기] 사용자가 한글에서 손본 보고서의 수치·글을 바꿀 때는 새로 만들지 말고 edit_jbe_report를 쓴다(손본 모양이 그대로 남음).
+- 무엇을 고쳤는지 보려면 read_jbe_report에 compare_path(처음 만든 파일)를 넣는다
+- 원본을 고쳤으면 related_path에 요약본을 넣어 옛 숫자가 남았는지 보고, 남았으면 요약본도 같은 방법으로 고친다
+- 장을 더하거나 구성을 바꿀 때는 글을 읽어 원고를 다시 쓰고 새 이름으로 만든다. 사용자가 한글에서 바꾼 모양은 사라진다고 알린다`;
 
 // 엔진은 모르는 상자 이름을 본문 글자로 흘리고, 안 닫힌 상자는 뒤 내용을 모두 삼킨다 → 만들기 전에 막는다
 export function checkMarkdown(md) {
@@ -178,11 +202,12 @@ async function takeEvidence(markdown) {
 
 /** 마크다운 → { buffer, warnings, tocPages, evidence }. front: 표지목차|표지|목차|없음. logo: 표지의 교육청 로고·표어.
  *  목차 쪽 번호는 한글로 두 번 확인해 모두 맞을 때만 넣는다. 틀린 번호보다 빈칸이 낫다 */
-export async function generateParts(markdown, { front = "표지목차", org, date, logo = true, evidence = false, measure = measureInHangul } = {}) {
+export async function generateParts(markdown, { front = "표지목차", org, date, logo = true, evidence = false, sourcePath, measure = measureInHangul } = {}) {
   const f = { org, date, logo };
   if (front.includes("표지")) f.cover = dec(PRESET_FRONT.cover);
   if (front.includes("목차")) f.toc = dec(PRESET_FRONT.toc);
   const { ev, notes } = await takeEvidence(markdown), src = ev.md;
+  const stray = sourcePath ? strayNumbers(src, await readReport(sourcePath)) : [];
   let r = await build(src, { front: f }), L = null, tocPages = null, why = "";
   try {
     L = await readLayout(await measure(r.buffer));
@@ -205,6 +230,7 @@ export async function generateParts(markdown, { front = "표지목차", org, dat
   if (!L) warnings.push(`모양을 점검하지 못함(${why})`);
   else warnings.push(...layoutNotes(L));
   warnings.push(...loneHeads(r.md), ...lintMarkdown(r.md), ...notes);
+  if (stray.length) warnings.push(`원본에 없는 숫자 ${stray.length}개: ${stray.slice(0, 15).join(", ")}${stray.length > 15 ? " 등" : ""}. 새로 받은 실적이나 계산한 값인지, 짐작으로 적지 않았는지 확인`);
   const title = parseMd(r.md).find((b) => b.t === "title")?.text || "보고서";
   return { buffer: r.buffer, warnings, tocPages, evidence: evidence ? (await build(evidenceTable(ev, title), {})).buffer : null };
 }

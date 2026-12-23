@@ -44,3 +44,20 @@ export function strayNumbers(summary, source) {
   const have = new Set(nums(source));
   return [...new Set(nums(summary.replace(/^\s*\d+[.)]\s/gm, "")))].filter((n) => !have.has(n));
 }
+
+/** 두 글의 달라진 줄만: ["- 옛 줄", "+ 새 줄"]. 사용자가 한글에서 무엇을 고쳤는지 볼 때 쓴다 */
+export function diffLines(a, b) {
+  let A = a.split("\n"), B = b.split("\n");
+  while (A.length && B.length && A[0] === B[0]) { A.shift(); B.shift(); }
+  while (A.length && B.length && A.at(-1) === B.at(-1)) { A.pop(); B.pop(); }
+  const W = B.length + 1, L = new Uint16Array((A.length + 1) * W);
+  for (let i = A.length - 1; i >= 0; i--) for (let j = B.length - 1; j >= 0; j--) L[i * W + j] = A[i] === B[j] ? L[(i + 1) * W + j + 1] + 1 : Math.max(L[(i + 1) * W + j], L[i * W + j + 1]);
+  const out = [];
+  let i = 0, j = 0;
+  while (i < A.length || j < B.length) {
+    if (i < A.length && j < B.length && A[i] === B[j]) { i++; j++; }
+    else if (j >= B.length || (i < A.length && L[(i + 1) * W + j] >= L[i * W + j + 1])) out.push("- " + A[i++]);
+    else out.push("+ " + B[j++]);
+  }
+  return out;
+}

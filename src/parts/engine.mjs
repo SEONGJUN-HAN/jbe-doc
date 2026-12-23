@@ -1651,7 +1651,7 @@ export async function fillTemplate(JSZip, templateBytes, md, opts = {}) {
   return { bytes: out, scheme: r.scheme, chain: r.chain.map((c) => c.lead + (c.sym || "")), warnings: r.warnings, analysis: r.analysis };
 }
 
-export { Header, splitTopParas, stripLineseg, stripSecCtrl, textOf, setParaText, esc };
+export { Header, addCellLinesegs, buildTable, splitTopParas, stripLineseg, stripSecCtrl, textOf, setParaText, esc };
 
 
 // HWPX는 mimetype이 맨 앞·무압축이어야 한다
