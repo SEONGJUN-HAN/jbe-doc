@@ -4,27 +4,14 @@
 
 > 공식 표준 서식이 아니다. 공개된 공문서의 관행을 따른 것이다.
 
-보고서를 만드는 데 다른 프로그램은 필요 없다. [kordoc](https://www.npmjs.com/package/kordoc)은 개발용 점검에만 쓴다.
-한글·PDF 등 다른 문서를 읽거나 한글이 없는 PC에서 미리보기를 하려면 kordoc MCP를 함께 등록해 두면 편하다(권장, 필수 아님).
+이 도구 하나로 보고서를 만들고, 읽고(HWPX), 한글에서 확인한다. [kordoc](https://github.com/chrisryugj/kordoc)에서 시작했고 지금은 따로 돌아간다([kordoc과의 관계](#kordoc과의-관계)).
+옛 한글 파일(HWP)이나 PDF를 읽을 일이 있으면 kordoc MCP를 보조로 함께 두기를 권한다(선택).
 
 준비물: **Node.js 20 이상**(https://nodejs.org 에서 LTS 설치), **한글 2022**(휴먼명조·HY헤드라인M·맑은 고딕·휴먼엑스포 글꼴 포함).
 
 ## 설치
 
-### 1단계. kordoc 설치·등록 (권장)
-```powershell
-npm install -g kordoc
-```
-- Claude Code:
-  ```powershell
-  claude mcp add -s user kordoc -- kordoc-mcp
-  ```
-- Claude 데스크톱 앱: `%APPDATA%\Claude\claude_desktop_config.json`의 `mcpServers`에 추가
-  ```json
-  "kordoc": { "command": "cmd", "args": ["/c", "kordoc-mcp"] }
-  ```
-
-### 2단계. jbe-doc 설치·등록
+### 1단계. jbe-doc 설치·등록
 ```powershell
 git clone https://github.com/SEONGJUN-HAN/jbe-doc.git
 cd jbe-doc
@@ -43,14 +30,31 @@ git이 없으면 GitHub 화면의 **Code → Download ZIP**으로 받아 원하�
   ```
   설정을 고친 뒤 데스크톱 앱을 **완전히 종료**(트레이 아이콘 → 종료)했다가 다시 켠다.
 
-### 3단계. 확인
+### 2단계. 확인
 - Claude Code: `claude mcp get jbe-doc` → `Connected`
 - 대화에서 "깔끔 보고서 부품 목록 보여줘" → 부품과 작성법이 나오면 성공
+
+### 3단계. kordoc 추가 (선택)
+없어도 보고서를 만드는 데는 지장이 없다. 이럴 때 있으면 좋다.
+- 참고할 자료가 옛 한글 파일(HWP)·PDF·엑셀일 때(이름은 .hwpx인데 실제로는 HWP인 파일도 있다)
+- 한글이 없는 PC에서 미리보기를 할 때(근사치)
+
+```powershell
+npm install -g kordoc
+```
+- Claude Code:
+  ```powershell
+  claude mcp add -s user kordoc -- kordoc-mcp
+  ```
+- Claude 데스크톱 앱: `%APPDATA%\Claude\claude_desktop_config.json`의 `mcpServers`에 추가
+  ```json
+  "kordoc": { "command": "cmd", "args": ["/c", "kordoc-mcp"] }
+  ```
 
 ### AI에게 설치를 맡길 때
 Claude Code에 아래를 그대로 붙여 넣는다.
 ```
-https://github.com/SEONGJUN-HAN/jbe-doc 의 README '설치' 절차대로 kordoc과 jbe-doc을 설치하고
+https://github.com/SEONGJUN-HAN/jbe-doc 의 README '설치' 절차대로 jbe-doc을 설치하고(kordoc은 보조로 함께)
 Claude Code(user 범위)와 Claude 데스크톱 앱 설정 양쪽에 MCP로 등록해 줘.
 설치 폴더는 C:\Users\<내 계정>\jbe-doc 으로 하고, 데스크톱 설정 파일은 고치기 전에 백업해 줘.
 끝나면 claude mcp get 으로 연결을 확인해 줘.
@@ -114,6 +118,13 @@ node test/validate.mjs test/out/*.hwpx  # hwpx 구조 검사
 - 목차는 장까지만 나온다. 붙임은 제목만 싣는다.
 - kordoc 미리보기는 자간·장평과 '다음 문단과 함께'를 반영하지 않는다. 한글에서 확인한다.
 
+## kordoc과의 관계
+이 프로젝트는 chrisryugj 님의 [kordoc](https://github.com/chrisryugj/kordoc)에서 시작했다. 0.1 판은 kordoc이 만든 HWPX를 전북교육청 모양으로 다듬는 도구였다.
+0.5.0부터는 보고서 만들기·읽기·점검이 모두 자체 코드로 돌아가며, 실행할 때 kordoc이 필요 없다(`check-own`이 kordoc을 막은 채 확인한다).
+지금은 두 곳에서 kordoc의 도움을 받는다.
+- 개발용 점검: 만든 파일을 kordoc으로도 읽고 검사해 서로 맞는지 본다.
+- 쓰는 사람: HWP·PDF 읽기와 한글 없는 PC의 미리보기에 보조 도구로 권한다.
+
 ## 고지
-- kordoc © 해당 저작자, MIT License. 이 저장소는 kordoc을 npm 개발용 의존성으로 설치할 뿐 소스를 포함하지 않는다.
+- kordoc: MIT License, Copyright (c) 2026 chrisryugj. 라이선스 전문은 [NOTICE](NOTICE)에 있다. 이 저장소는 kordoc의 소스를 포함하지 않고 개발용 점검에만 설치해 쓴다.
 - 부품은 공개된 공문서와 사용 허락을 받은 양식에서 뽑았다. 원본 문서는 이 저장소에 포함하지 않는다.
