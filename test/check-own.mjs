@@ -1,5 +1,6 @@
 // kordoc 대신 쓰는 우리 점검 코드 시험 + 깔끔 보고서가 kordoc 없이 되는지(서버를 kordoc 차단 상태로 띄움)
 import { readFileSync, mkdirSync, rmSync } from "node:fs";
+import { execFileSync } from "node:child_process";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import JSZip from "jszip";
@@ -46,7 +47,7 @@ await client.connect(new StdioClientTransport({ command: process.execPath, args:
 const out = join(here, "out", "own"); rmSync(out, { recursive: true, force: true }); mkdirSync(out, { recursive: true });
 const p = await client.callTool({ name: "generate_jbe_parts_report", arguments: { markdown: md, output_path: join(out, "독립.hwpx"), org: "시험기관" } });
 ok("kordoc 막은 채 깔끔 보고서 생성", !p.isError, p.content[0].text);
-const q = await client.callTool({ name: "generate_jbe_report", arguments: { preset: "jbe-띠형", markdown: "# 가\n## 나\n", output_path: join(out, "프리셋.hwpx") } });
-ok("차단이 실제로 걸렸음(프리셋은 실패)", q.isError && /kordoc 차단/.test(q.content[0].text), q.content[0].text);
+let blocked = ""; try { execFileSync(process.execPath, ["--import", block, "--input-type=module", "-e", 'await import("kordoc")'], { cwd: here, stdio: "pipe" }); } catch (e) { blocked = String(e.stderr); }
+ok("차단이 실제로 걸렸음(kordoc을 부르면 실패)", /kordoc 차단/.test(blocked), blocked.slice(0, 200));
 await client.close();
 process.exit(fail ? 1 : 0);

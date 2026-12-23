@@ -19,7 +19,7 @@ const ok = (name, cond, more = "") => { console.log(`${cond ? "✓" : "✗"} ${n
 const call = async (args) => { const r = await client.callTool({ name: "generate_jbe_parts_report", arguments: args }); return { err: !!r.isError, text: r.content[0].text }; };
 
 const names = (await client.listTools()).tools.map((t) => t.name);
-ok("도구 5개", ["view_in_hangul", "list_jbe_presets", "generate_jbe_report", "list_jbe_parts", "generate_jbe_parts_report"].every((n) => names.includes(n)), names.join());
+ok("도구 5개", names.sort().join() === ["generate_jbe_onepage", "generate_jbe_parts_report", "list_jbe_parts", "read_jbe_report", "view_in_hangul"].join(), names.join());
 
 // 작성법에 실린 부품 예시가 실제로 만들어지는지
 const guide = (await client.callTool({ name: "list_jbe_parts", arguments: {} })).content[0].text;
