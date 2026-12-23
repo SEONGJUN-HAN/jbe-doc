@@ -6,10 +6,14 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { z } from "zod";
 import { generateParts, generateOnePage, PARTS_GUIDE, FRONTS } from "./parts.mjs";
-import { viewInHangul } from "./hangul.mjs";
+import { measureInHangul, viewInHangul } from "./hangul.mjs";
+import { layoutNotes, readLayout, tocMistakes } from "./layout.mjs";
 import { readReport } from "./read.mjs";
 
-const server = new McpServer({ name: "jbe-doc", version: "0.5.0" }, {
+// 시험용: JBE_NO_HANGUL=1이면 한글을 켜지 않는다
+const measure = process.env.JBE_NO_HANGUL ? async () => { throw new Error("한글을 쓰지 않도록 설정됨"); } : measureInHangul;
+
+const server = new McpServer({ name: "jbe-doc", version: "0.6.0" }, {
   instructions:
     "전북특별자치도교육청 관행에 맞춘 개조식 보고서(계획서)를 HWPX로 만든다. 공식 표준 서식은 아니다(실제 공문서에서 뽑은 부품). 만드는 길은 두 가지다. " +
     "(1) 깔끔 보고서 generate_jbe_parts_report: 표지·목차가 있는 계획서·보고서. " +
@@ -32,15 +36,17 @@ server.registerTool("generate_jbe_parts_report", {
   inputSchema: {
     markdown: z.string().describe("보고서 마크다운 전문(list_jbe_parts 작성법)"),
     output_path: z.string().describe("저장할 .hwpx 절대 경로"),
-    front: z.enum(FRONTS).optional().describe("앞 쪽. 기본 '표지목차'. 표지에는 전북교육청 로고·표어가 들어간다"),
+    front: z.enum(FRONTS).optional().describe("앞 쪽. 기본 '표지목차'"),
+    logo: z.boolean().optional().describe("표지에 전북교육청 로고·표어를 넣을지. 기본 true. 학교 자체 문서나 개인 제안서면 false"),
     org: z.string().optional().describe("표지 기관명(예: 군산금강중학교). 모르면 사용자에게 묻는다"),
     date: z.string().optional().describe("표지 날짜 'YYYY. M.' 또는 'YYYY. M. D.'. 없으면 이번 달"),
     overwrite: z.boolean().optional().describe("같은 이름의 파일을 덮어쓸지. 기본 false(사용자가 한글에서 고친 파일 보호)"),
   },
-}, async ({ markdown, output_path, front, org, date, overwrite }) => {
-  const { warnings, size } = await save(output_path, overwrite, () => generateParts(markdown, { front, org, date }));
+}, async ({ markdown, output_path, front, logo, org, date, overwrite }) => {
+  const { warnings, size, tocPages } = await save(output_path, overwrite, () => generateParts(markdown, { front, logo, org, date, measure }));
   return {
     content: [{ type: "text", text: `저장: ${output_path} (${size}KB, 구조 검사 통과)` +
+      (tocPages ? `\n목차 쪽 번호를 넣고 한글로 다시 열어 모두 맞는 것을 확인함(${tocPages.join(", ")}쪽). 한글에서 내용을 고쳐 쪽이 밀리면 view_in_hangul로 목차를 다시 확인` : "") +
       (warnings.length ? `\n확인할 점:\n- ${warnings.join("\n- ")}` : "") +
       "\n다음: view_in_hangul(file_path=위 경로)로 실제 모양을 확인" }],
   };
@@ -98,7 +104,7 @@ async function save(output_path, overwrite, make) {
 
 server.registerTool("view_in_hangul", {
   title: "한글로 모양 확인",
-  description: "한글 문서(.hwpx·.hwp)를 이 PC의 실제 한글로 열어 쪽 그림을 보여준다. 인쇄 모양과 같다. pdf_path를 주면 PDF로도 저장한다. " +
+  description: "한글 문서(.hwpx·.hwp)를 이 PC의 실제 한글로 열어 쪽 그림을 보여준다. 인쇄 모양과 같다. 목차 쪽 번호가 틀렸거나 한두 글자만 넘어간 줄, 비어 있는 쪽이 있으면 함께 알려 준다. pdf_path를 주면 PDF로도 저장한다. " +
     "원본은 고치지 않는다(복사본으로 엶). 윈도우와 한글이 필요하다.",
   inputSchema: {
     file_path: z.string().describe("확인할 .hwpx/.hwp 절대 경로"),
@@ -113,10 +119,12 @@ server.registerTool("view_in_hangul", {
   if (pdf_path && (!isAbsolute(pdf_path) || !/\.pdf$/i.test(pdf_path))) throw new Error("pdf_path는 .pdf로 끝나는 절대 경로여야 합니다");
   if (pdf_path && !overwrite && existsSync(pdf_path)) throw new Error("같은 이름의 PDF가 이미 있습니다. 다른 이름을 쓰거나 overwrite: true로 다시 부르세요: " + pdf_path);
   const r = await viewInHangul(file_path, { from: from_page, count: page_count, dpi, pdfPath: pdf_path });
+  let notes = [];
+  if (r.measured) try { const L = await readLayout(r.measured); notes = [...tocMistakes(L), ...layoutNotes(L)]; } catch (e) { notes = [`모양을 점검하지 못함(${e.message})`]; }
   const nos = r.pages.map((p) => p.page);
   return {
     content: [
-      { type: "text", text: `${basename(file_path)}: 모두 ${r.total}쪽` + (nos.length ? `, ${nos[0]}~${nos.at(-1)}쪽 그림` : `. ${from_page}쪽은 없음`) + (r.pdf ? `\nPDF 저장: ${r.pdf}` : "") },
+      { type: "text", text: `${basename(file_path)}: 모두 ${r.total}쪽` + (nos.length ? `, ${nos[0]}~${nos.at(-1)}쪽 그림` : `. ${from_page}쪽은 없음`) + (r.pdf ? `\nPDF 저장: ${r.pdf}` : "") + (notes.length ? `\n확인할 점:\n- ${notes.join("\n- ")}` : "") },
       ...r.pages.map((p) => ({ type: "image", data: p.png.toString("base64"), mimeType: "image/png" })),
     ],
   };

@@ -1253,6 +1253,8 @@ export function buildSection(sec, header, blocks, opts = {}) {
     // 표지·목차가 앞에 붙으면 구역 설정은 맨 앞 쪽으로 옮기고(아래에서), 제목은 새 쪽에서 시작
     let x = setBreak(fillTitle(roleXml("제목", A.titleIdx)), true);
     if (secPrRuns) x = x.split(secPrRuns).join("");
+    // 목차가 있으면 본문 첫 쪽을 1쪽으로 센다(아래 쪽 번호와 짝)
+    if (FD.toc) x = x.replace(/^(<hp:p\b[^>]*>)/, `$1<hp:run charPrIDRef="${(x.match(/charPrIDRef="(\d+)"/) || [, "0"])[1]}"><hp:ctrl><hp:newNum num="1" numType="PAGE"/></hp:ctrl></hp:run>`);
     out.push(x);
   } else {
     // 구역 설정(secPr) run을 제목 문단 앞에 붙인다 (제목 문단이 첫 문단이면 이미 들어 있음)
@@ -1406,7 +1408,7 @@ export function buildSection(sec, header, blocks, opts = {}) {
           return chP.replace(/<hp:t>[\s\S]*?<\/hp:t>/g, (m) => {
             k++;
             if (k === 1) return `<hp:t>${esc(chapNo(i + 1))}</hp:t>`;
-            if (k === 2) return `<hp:t>${esc(". " + t)}<hp:tab width="${Math.max(1000, Math.round(lineW - wOf(". " + t, cpT)))}" leader="3" type="2"/></hp:t>`;
+            if (k === 2) return `<hp:t>${esc(". " + t)}<hp:tab width="${Math.max(1000, Math.round(lineW - wOf(". " + t, cpT)))}" leader="3" type="2"/>${FD.pages ? FD.pages[i] : ""}</hp:t>`;
             return m;
           });
         });
@@ -1416,7 +1418,9 @@ export function buildSection(sec, header, blocks, opts = {}) {
       } else warnings.push("목차 양식에서 목차 칸을 찾지 못해 목차를 뺌");
     }
     if (front.length) {
-      front[0] = setBreak(front[0], false).replace(/^(<hp:p\b[^>]*>)/, `$1${secPrRuns}`);
+      // 목차에 쪽 번호가 있으므로 아래 가운데에 '- 1 -'을 찍는다(표지·목차 쪽은 양식의 감추기 설정으로 안 나옴)
+      const no = FD.toc ? `<hp:run charPrIDRef="${(front[0].match(/charPrIDRef="(\d+)"/) || [, "0"])[1]}"><hp:ctrl><hp:pageNum pos="BOTTOM_CENTER" formatType="DIGIT" sideChar="-"/></hp:ctrl></hp:run>` : "";
+      front[0] = setBreak(front[0], false).replace(/^(<hp:p\b[^>]*>)/, `$1${secPrRuns}${no}`);
       out.unshift(...front);
     }
   }
@@ -1624,17 +1628,18 @@ export async function fillTemplate(JSZip, templateBytes, md, opts = {}) {
     const first = idx != null ? ps[idx] : ps.find((p) => /<hp:tbl\b/.test(p.xml));
     if (first) blockData[name] = { header: await bz.file("Contents/header.xml").async("string"), para: first.xml };
   }
-  // 표지·목차 양식(opts.front = { cover: bytes, toc: bytes, org, date }): 문단 전부와 그림을 이 문서로 옮긴다
+  // 표지·목차 양식(opts.front = { cover: bytes, toc: bytes, org, date, logo, pages }): 문단 전부와 그림을 이 문서로 옮긴다
   const frontData = {};
   const fr = opts.front || {};
   for (const k of ["cover", "toc"]) {
     if (!fr[k]) continue;
     const bz = await JSZip.loadAsync(fr[k]);
     let bs = await bz.file("Contents/section0.xml").async("string");
+    if (k === "cover" && fr.logo === false) bs = bs.replace(/<hp:pic\b[\s\S]*?<\/hp:pic>/g, "");
     bs = await copyBinData(zip, bz, bs);
     frontData[k] = { header: await bz.file("Contents/header.xml").async("string"), paras: splitTopParas(bs).map((p) => p.xml) };
   }
-  if (frontData.cover || frontData.toc) Object.assign(frontData, { org: fr.org, date: fr.date });
+  if (frontData.cover || frontData.toc) Object.assign(frontData, { org: fr.org, date: fr.date, pages: fr.pages });
   const r = buildSection(sec, header, blocks, { ...opts, blockData, frontData });
   if (opts.onePage) r.xml = tighten(r.xml, header, opts.onePage.tight || 0);
   zip.file(secName, addCellLinesegs(r.xml, header.xml));

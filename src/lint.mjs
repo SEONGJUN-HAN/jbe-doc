@@ -54,3 +54,22 @@ export function lintMarkdown(md, limit = 30) {
   if (lead >= 0 && !/자\s*함\.?\s*$/.test(md.split("\n")[lead].replace(/\*\*/g, ""))) found.push(`${lead + 1}행: 목적 문장은 '~하고자 함'으로 끝냄`);
   return found.length > limit ? [...found.slice(0, limit), `그 밖에 ${found.length - limit}건 더 있음`] : found;
 }
+
+/** 하나뿐인 절·큰 항목: 번호가 '1'이나 '가'만 나온다 */
+export function loneHeads(md) {
+  const out = [];
+  let chap = null, sub = null, box = false;
+  const end = (g, mark) => { if (g && g.kids.length === 1) out.push(`${g.kids[0].n}행 '${g.kids[0].t}': 같은 단계가 하나뿐이라 번호가 '${mark}'만 나옴. 제목을 없애거나 둘 이상으로 나눌 것`); };
+  md.split("\n").forEach((l, i) => {
+    if (/^\s*:::/.test(l)) { box = !/^\s*:::\s*$/.test(l); return; }
+    const m = !box && l.match(/^(#{2,4})\s+(.+)$/);
+    if (!m) return;
+    const kid = { n: i + 1, t: m[2].trim() };
+    if (m[1].length <= 3) { end(sub, "가."); sub = { kids: [] }; }
+    if (m[1].length === 2) { end(chap, "1"); chap = { kids: [] }; }
+    if (m[1].length === 3) chap?.kids.push(kid);
+    if (m[1].length === 4) sub?.kids.push(kid);
+  });
+  end(sub, "가."); end(chap, "1");
+  return out;
+}

@@ -1,6 +1,6 @@
 {
   "name": "jbe-doc",
-  "version": "0.5.0",
+  "version": "0.6.0",
   "private": true,
   "repository": "github:SEONGJUN-HAN/jbe-doc",
   "description": "전북교육청 개조식 보고서를 실제 공문서 부품으로 만드는 MCP",
@@ -9,8 +9,9 @@
     "jbe-doc-mcp": "src/server.mjs"
   },
   "scripts": {
-    "check": "node test/check-parts.mjs && node test/check-own.mjs",
+    "check": "node test/check-parts.mjs && node test/check-own.mjs && node test/check-layout.mjs",
     "check:hangul": "node test/check-hangul.mjs && node test/check-onepage.mjs",
+    "check:toc": "node test/check-toc.mjs",
     "sync-parts": "node scripts/sync-parts.mjs"
   },
   "dependencies": {

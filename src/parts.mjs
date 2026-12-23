@@ -2,10 +2,11 @@
 // kordoc을 쓰지 않는다(의존: jszip뿐).
 // 엔진·내장 서식의 원본은 src/parts/다. 공문만들기 HTML판에는 scripts/sync-parts.mjs로 내보낸다.
 import JSZip from "jszip";
-import { lintMarkdown } from "./lint.mjs";
+import { lintMarkdown, loneHeads } from "./lint.mjs";
 import { validateHwpx } from "./validate.mjs";
 import { fillTemplate, parseMd, TIGHT } from "./parts/engine.mjs";
-import { countPages } from "./hangul.mjs";
+import { countPages, measureInHangul } from "./hangul.mjs";
+import { chapterPages, layoutNotes, readLayout, readToc } from "./layout.mjs";
 import { readReport, strayNumbers } from "./read.mjs";
 import { PRESET_FILES, PRESET_BLOCKS, PRESET_FRONT } from "./parts/preset.mjs";
 
@@ -157,20 +158,40 @@ export function checkMarkdown(md) {
   return errors;
 }
 
-/** 마크다운 → { buffer, warnings }. front: 표지목차|표지|목차|없음 */
-export async function generateParts(markdown, { front = "표지목차", org, date } = {}) {
-  const f = { org, date };
+/** 마크다운 → { buffer, warnings, tocPages }. front: 표지목차|표지|목차|없음. logo: 표지의 교육청 로고·표어.
+ *  목차 쪽 번호는 한글로 두 번 확인해 모두 맞을 때만 넣는다. 틀린 번호보다 빈칸이 낫다 */
+export async function generateParts(markdown, { front = "표지목차", org, date, logo = true, measure = measureInHangul } = {}) {
+  const f = { org, date, logo };
   if (front.includes("표지")) f.cover = dec(PRESET_FRONT.cover);
   if (front.includes("목차")) f.toc = dec(PRESET_FRONT.toc);
-  const { buffer, warnings, md } = await build(cleanMd(markdown), { front: f });
+  const src = cleanMd(markdown);
+  let r = await build(src, { front: f }), L = null, tocPages = null, why = "";
+  try {
+    L = await readLayout(await measure(r.buffer));
+    if (f.toc) {
+      const titles = parseMd(r.md).filter((b) => b.t === "chapter").map((b) => b.text.replace(/\*\*/g, ""));
+      const got = chapterPages(L, titles);
+      if (got.pages) {
+        // 번호를 넣은 문서를 다시 열어, 쪽이 하나도 밀리지 않았고 목차에 적힌 글자까지 맞는지 본다
+        const r2 = await build(src, { front: { ...f, pages: got.pages } });
+        const L2 = await readLayout(await measure(r2.buffer));
+        const again = chapterPages(L2, titles);
+        const same = again.pages && again.pages.join() === got.pages.join() && L2.total === L.total && readToc(L2).rows.map((x) => x.page).join() === got.pages.join();
+        if (same) { r = r2; L = L2; tocPages = got.pages; } else why = again.why || "번호를 넣으니 쪽이 달라짐";
+      } else why = got.why;
+    }
+  } catch (e) { why = e.message; }
+  const warnings = [...r.warnings];
   if (f.cover && !org) warnings.push("표지 기관명을 비워 둠(org로 지정)");
-  if (f.toc) warnings.push("목차 쪽 번호는 비어 있음. 한글에서 마지막에 입력");
-  warnings.push(...lintMarkdown(md));
-  return { buffer, warnings };
+  if (f.toc && !tocPages) warnings.push(`목차 쪽 번호를 비워 둠. 정확히 확인하지 못했음(${why}). 한글에서 마지막에 직접 입력`);
+  if (!L) warnings.push(`모양을 점검하지 못함(${why})`);
+  else warnings.push(...layoutNotes(L));
+  warnings.push(...loneHeads(r.md), ...lintMarkdown(r.md));
+  return { buffer: r.buffer, warnings, tocPages };
 }
 
 /** 한 장 보고서 → { buffer, warnings, pages }. 실제 한글로 쪽수를 재며 한 쪽에 들어가는 가장 여유 있는 간격을 고른다. pages: null이면 못 잼 */
-export async function generateOnePage(markdown, { org, date, sourcePath, count = countPages } = {}) {
+export async function generateOnePage(markdown, { org, date, sourcePath, count = countPages, measure = count === countPages ? measureInHangul : null } = {}) {
   const md = cleanMd(markdown);
   const stray = sourcePath ? strayNumbers(md, await readReport(sourcePath)) : [];
   const check = stray.length ? [`원본에 없는 숫자: ${stray.slice(0, 12).join(", ")}. 잘못 옮겼는지 원본과 맞춰 볼 것(합계처럼 새로 계산한 값이면 그대로 둠)`] : [];
@@ -186,7 +207,11 @@ export async function generateOnePage(markdown, { org, date, sourcePath, count =
     return finish(tries[2], null, [`한 쪽에 들어가는지 확인하지 못함(${e.message}). 한글에서 쪽수를 확인하고, 넘치면 내용을 줄이세요`]);
   }
   const k = n.findIndex((v) => v <= goal);
-  if (k >= 0) return finish(tries[k], n[k]);
+  if (k >= 0) {
+    let notes = [];
+    if (measure) try { notes = layoutNotes(await readLayout(await measure(tries[k].buffer))); } catch (e) { notes = [`모양을 점검하지 못함(${e.message})`]; }
+    return finish(tries[k], n[k], notes);
+  }
   return finish(tries.at(-1), n.at(-1), [`가장 촘촘히 해도 ${n.at(-1)}쪽임(목표 ${goal}쪽). 항목이나 부품을 줄여 다시 만드세요`]);
 }
 

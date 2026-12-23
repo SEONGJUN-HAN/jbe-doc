@@ -13,7 +13,7 @@ const out = join(here, "out", "parts");
 rmSync(out, { recursive: true, force: true }); mkdirSync(out, { recursive: true });
 const md = readFileSync(join(here, "부품시험문서.md"), "utf8");
 const client = new Client({ name: "check", version: "0" });
-await client.connect(new StdioClientTransport({ command: process.execPath, args: [join(here, "..", "src", "server.mjs")] }));
+await client.connect(new StdioClientTransport({ command: process.execPath, args: [join(here, "..", "src", "server.mjs")], env: { ...process.env, JBE_NO_HANGUL: "1" } }));
 let fail = 0;
 const ok = (name, cond, more = "") => { console.log(`${cond ? "✓" : "✗"} ${name}${cond ? "" : "  " + more}`); if (!cond) fail++; };
 const call = async (args) => { const r = await client.callTool({ name: "generate_jbe_parts_report", arguments: args }); return { err: !!r.isError, text: r.content[0].text }; };

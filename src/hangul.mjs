@@ -12,6 +12,7 @@ const WHY = {
   nomodule: "한글 자동화 보안 모듈(FilePathCheckerModule)이 등록돼 있지 않습니다. 등록하지 않으면 한글이 접근 허용 창을 띄우고 멈춥니다",
   open: "한글이 이 파일을 열지 못했습니다",
   pdf: "PDF로 저장하지 못했습니다",
+  saved: "줄 배치를 읽지 못했습니다",
 };
 
 // MCP 클라이언트는 서버에 환경 변수를 일부만 넘긴다. TMP가 없으면 한글이 파일을 열지 못하고(2026-12-23 실측)
@@ -79,7 +80,23 @@ export async function countPages(buffers, { goal = 1, timeoutMs = 45000, baseEnv
   }
 }
 
-/** { total, pages: [{ page, png(Buffer) }], pdf: 저장한 경로|null } */
+const placesOf = (out) => [...out.matchAll(/^place=(\d+),(\d+),(\d+)/gm)].map((m) => ({ page: +m[2], print: +m[3] }));
+
+/** 한글이 실제로 배치한 결과: { total, places: [{ page, print }](문단 순서), saved: 한글이 저장한 HWPX } */
+export async function measureInHangul(buffer, { timeoutMs = 60000, baseEnv = windowsEnv() } = {}) {
+  if (process.platform !== "win32") throw new Error("한글로 확인하기는 윈도우에서만 됩니다");
+  const dir = mkdtempSync(join(tmpdir(), "jbe-measure-"));
+  try {
+    const f = join(dir, "doc.hwpx");
+    writeFileSync(f, buffer);
+    const out = await run({ JBE_MODE: "measure", JBE_FILE: f, JBE_OUT: dir }, timeoutMs, baseEnv);
+    return { total: +(out.match(/^pages=(\d+)/m) || [])[1], places: placesOf(out), saved: readFileSync(join(dir, "saved.hwpx")) };
+  } finally {
+    rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+  }
+}
+
+/** { total, pages: [{ page, png(Buffer) }], pdf: 저장한 경로|null, measured: measureInHangul과 같은 모양|null } */
 export async function viewInHangul(file, { from = 1, count = 8, dpi = 80, pdfPath = null, timeoutMs = 45000, baseEnv = windowsEnv() } = {}) {
   if (process.platform !== "win32") throw new Error("한글로 확인하기는 윈도우에서만 됩니다");
   if (!existsSync(file)) throw new Error("파일이 없습니다: " + file);
@@ -87,11 +104,12 @@ export async function viewInHangul(file, { from = 1, count = 8, dpi = 80, pdfPat
   try {
     const copy = join(dir, "doc" + extname(file).toLowerCase());
     copyFileSync(file, copy);
-    const out = await run({ JBE_FILE: copy, JBE_OUT: dir, JBE_FROM: String(from), JBE_COUNT: String(count), JBE_DPI: String(dpi), JBE_PDF: pdfPath ? "1" : "0" }, timeoutMs, baseEnv);
+    const out = await run({ JBE_MODE: "view", JBE_FILE: copy, JBE_OUT: dir, JBE_FROM: String(from), JBE_COUNT: String(count), JBE_DPI: String(dpi), JBE_PDF: pdfPath ? "1" : "0" }, timeoutMs, baseEnv);
     const total = +(out.match(/^pages=(\d+)/m) || [])[1];
     const pages = [...out.matchAll(/^image=(\d+)/gm)].map((m) => ({ page: +m[1], png: readFileSync(join(dir, m[1] + ".png")) }));
     if (pdfPath) { mkdirSync(dirname(pdfPath), { recursive: true }); copyFileSync(join(dir, "out.pdf"), pdfPath); }
-    return { total, pages, pdf: pdfPath };
+    const saved = join(dir, "saved.hwpx");
+    return { total, pages, pdf: pdfPath, measured: existsSync(saved) ? { total, places: placesOf(out), saved: readFileSync(saved) } : null };
   } finally {
     rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
   }

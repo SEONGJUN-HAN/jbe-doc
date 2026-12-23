@@ -43,7 +43,7 @@ ok("특수 문자 원고", odd.buffer.length > 0);
 // kordoc을 부르면 바로 실패하게 막은 서버
 const block = "data:text/javascript," + encodeURIComponent(`import{register}from"node:module";register("data:text/javascript,"+encodeURIComponent('export async function resolve(s,c,n){if(s==="kordoc"||s.startsWith("kordoc/"))throw new Error("kordoc 차단");return n(s,c)}'))`);
 const client = new Client({ name: "check-own", version: "0" });
-await client.connect(new StdioClientTransport({ command: process.execPath, args: ["--import", block, join(here, "..", "src", "server.mjs")] }));
+await client.connect(new StdioClientTransport({ command: process.execPath, args: ["--import", block, join(here, "..", "src", "server.mjs")], env: { ...process.env, JBE_NO_HANGUL: "1" } }));
 const out = join(here, "out", "own"); rmSync(out, { recursive: true, force: true }); mkdirSync(out, { recursive: true });
 const p = await client.callTool({ name: "generate_jbe_parts_report", arguments: { markdown: md, output_path: join(out, "독립.hwpx"), org: "시험기관" } });
 ok("kordoc 막은 채 깔끔 보고서 생성", !p.isError, p.content[0].text);
