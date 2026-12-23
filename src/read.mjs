@@ -38,7 +38,7 @@ export async function readReport(path) {
 }
 
 // 날짜의 점은 소수점이 아니다: 2026.12.28. → 2026 12 28
-const nums = (s) => (s.replace(/(\d{4})\.\s*(\d{1,2})\.(\s*\d{1,2}\b)?/g, "$1 $2 $3 ").match(/\d+(?:,\d{3})*(?:\.\d+)?/g) || []).map((n) => String(+n.replace(/,/g, "")));
+export const nums = (s) => (s.replace(/(\d{4})\.\s*(\d{1,2})\.(\s*\d{1,2}\b)?/g, "$1 $2 $3 ").match(/\d+(?:,\d{3})*(?:\.\d+)?/g) || []).map((n) => String(+n.replace(/,/g, "")));
 /** 요약에는 있는데 원본에는 없는 숫자 */
 export function strayNumbers(summary, source) {
   const have = new Set(nums(source));

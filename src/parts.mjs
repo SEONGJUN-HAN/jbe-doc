@@ -8,6 +8,7 @@ import { fillTemplate, parseMd, TIGHT } from "./parts/engine.mjs";
 import { countPages, measureInHangul } from "./hangul.mjs";
 import { chapterPages, layoutNotes, readLayout, readToc } from "./layout.mjs";
 import { readReport, strayNumbers } from "./read.mjs";
+import { checkFiles, evidenceNotes, evidenceTable, splitEvidence } from "./evidence.mjs";
 import { PRESET_FILES, PRESET_BLOCKS, PRESET_FRONT } from "./parts/preset.mjs";
 
 export const FRONTS = ["표지목차", "표지", "목차", "없음"];
@@ -134,7 +135,16 @@ export const PARTS_GUIDE = `깔끔 보고서 — 실제 공문서에서 뽑은 �
 - 원본·메모에 없는 내용은 더하지 않는다
 
 [문장] 개조식 명사형(~함, ~임, ~ 추진). **굵게**는 몇 군데만. 날짜는 "2026. 10. 13.(화)".
-자료에 없는 숫자·이름·사실은 지어내지 말고 "○○"로 비운다.`;
+자료에 없는 숫자·이름·사실은 지어내지 말고 "○○"로 비운다.
+
+[숫자의 근거] 숫자 뒤에 적으면 보고서에는 찍히지 않고, 출처표(evidence_path)로 모인다. 자료를 보고 쓴 보고서라면 적는다.
+- {출처: 자료; 쪽; 기준} — 예: 3,869건 {출처: 가; 5쪽; 2023년}. 그 줄에서 앞에 있는 숫자들에 붙는다(표·상자는 같은 칸 안만). 한 줄에 여러 개를 쓰면 저마다 바로 앞까지
+- {계산: 식} — 바로 앞 숫자 하나. 예: 682건 {계산: 3,869-3,187}, 21.4% {계산: (3,869-3,187)/3,187}. 도구가 검산한다
+- {제안} 또는 {제안: 이유} — 바로 앞 숫자 하나. 확인된 사실이 아니라 작성자가 제안한 목표값·기준
+- 표나 상자 전체의 근거가 같으면 바로 다음 줄에 표시만 한 줄로 적는다
+- 자료 이름은 아무 데나 한 줄로 풀이한다: {자료 가: 문서 제목(기관, 게시일)}. 파일이 있으면 {자료 가: 제목 @ C:\\폴더\\파일.hwpx}로 적어 숫자가 실제로 있는지 대조한다(hwpx·md·txt)
+- 같은 숫자가 다시 나오면 한 번만 적어도 된다. 날짜·연도에는 적지 않는다
+- 출처·쪽·기준을 모르면 비워 두거나 표시하지 않는다. 짐작으로 적지 않는다`;
 
 // 엔진은 모르는 상자 이름을 본문 글자로 흘리고, 안 닫힌 상자는 뒤 내용을 모두 삼킨다 → 만들기 전에 막는다
 export function checkMarkdown(md) {
@@ -158,13 +168,21 @@ export function checkMarkdown(md) {
   return errors;
 }
 
-/** 마크다운 → { buffer, warnings, tocPages }. front: 표지목차|표지|목차|없음. logo: 표지의 교육청 로고·표어.
+// 근거 표시를 떼어 낸다. 잘못 적은 표시가 보고서에 찍히지 않게, 읽지 못하면 만들지 않는다
+async function takeEvidence(markdown) {
+  const ev = splitEvidence(cleanMd(markdown));
+  if (ev.errors.length) throw new Error("근거 표시를 고쳐 주세요\n- " + ev.errors.slice(0, 12).join("\n- "));
+  const problems = await checkFiles(ev);
+  return { ev, notes: [...evidenceNotes(ev), ...problems] };
+}
+
+/** 마크다운 → { buffer, warnings, tocPages, evidence }. front: 표지목차|표지|목차|없음. logo: 표지의 교육청 로고·표어.
  *  목차 쪽 번호는 한글로 두 번 확인해 모두 맞을 때만 넣는다. 틀린 번호보다 빈칸이 낫다 */
-export async function generateParts(markdown, { front = "표지목차", org, date, logo = true, measure = measureInHangul } = {}) {
+export async function generateParts(markdown, { front = "표지목차", org, date, logo = true, evidence = false, measure = measureInHangul } = {}) {
   const f = { org, date, logo };
   if (front.includes("표지")) f.cover = dec(PRESET_FRONT.cover);
   if (front.includes("목차")) f.toc = dec(PRESET_FRONT.toc);
-  const src = cleanMd(markdown);
+  const { ev, notes } = await takeEvidence(markdown), src = ev.md;
   let r = await build(src, { front: f }), L = null, tocPages = null, why = "";
   try {
     L = await readLayout(await measure(r.buffer));
@@ -186,20 +204,21 @@ export async function generateParts(markdown, { front = "표지목차", org, dat
   if (f.toc && !tocPages) warnings.push(`목차 쪽 번호를 비워 둠. 정확히 확인하지 못했음(${why}). 한글에서 마지막에 직접 입력`);
   if (!L) warnings.push(`모양을 점검하지 못함(${why})`);
   else warnings.push(...layoutNotes(L));
-  warnings.push(...loneHeads(r.md), ...lintMarkdown(r.md));
-  return { buffer: r.buffer, warnings, tocPages };
+  warnings.push(...loneHeads(r.md), ...lintMarkdown(r.md), ...notes);
+  const title = parseMd(r.md).find((b) => b.t === "title")?.text || "보고서";
+  return { buffer: r.buffer, warnings, tocPages, evidence: evidence ? (await build(evidenceTable(ev, title), {})).buffer : null };
 }
 
 /** 한 장 보고서 → { buffer, warnings, pages }. 실제 한글로 쪽수를 재며 한 쪽에 들어가는 가장 여유 있는 간격을 고른다. pages: null이면 못 잼 */
 export async function generateOnePage(markdown, { org, date, sourcePath, count = countPages, measure = count === countPages ? measureInHangul : null } = {}) {
-  const md = cleanMd(markdown);
+  const { ev, notes: proof } = await takeEvidence(markdown), md = ev.md;
   const stray = sourcePath ? strayNumbers(md, await readReport(sourcePath)) : [];
   const check = stray.length ? [`원본에 없는 숫자: ${stray.slice(0, 12).join(", ")}. 잘못 옮겼는지 원본과 맞춰 볼 것(합계처럼 새로 계산한 값이면 그대로 둠)`] : [];
   // 붙임은 새 쪽에서 시작하므로, 전체가 1+붙임 수 쪽이면 본문도 붙임도 저마다 한 쪽이다
   const goal = 1 + parseMd(md).filter((b) => b.t === "attach").length;
   if (goal > 3) throw new Error("한 장 보고서의 붙임은 2개까지입니다. 더 필요하면 generate_jbe_parts_report를 쓰세요");
   const make = (tight) => build(md, { onePage: { tight, org, date } });
-  const finish = (r, pages, more = []) => ({ buffer: r.buffer, pages, warnings: [...r.warnings, ...check, ...more, ...lintMarkdown(md)] });
+  const finish = (r, pages, more = []) => ({ buffer: r.buffer, pages, warnings: [...r.warnings, ...check, ...more, ...lintMarkdown(md), ...(ev.tagged ? proof : [])] });
   const tries = [];
   for (let k = 0; k < TIGHT.length; k++) tries.push(await make(k));
   let n;

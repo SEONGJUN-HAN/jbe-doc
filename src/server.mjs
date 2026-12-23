@@ -13,7 +13,7 @@ import { readReport } from "./read.mjs";
 // 시험용: JBE_NO_HANGUL=1이면 한글을 켜지 않는다
 const measure = process.env.JBE_NO_HANGUL ? async () => { throw new Error("한글을 쓰지 않도록 설정됨"); } : measureInHangul;
 
-const server = new McpServer({ name: "jbe-doc", version: "0.6.0" }, {
+const server = new McpServer({ name: "jbe-doc", version: "0.7.0" }, {
   instructions:
     "전북특별자치도교육청 관행에 맞춘 개조식 보고서(계획서)를 HWPX로 만든다. 공식 표준 서식은 아니다(실제 공문서에서 뽑은 부품). 만드는 길은 두 가지다. " +
     "(1) 깔끔 보고서 generate_jbe_parts_report: 표지·목차가 있는 계획서·보고서. " +
@@ -40,12 +40,19 @@ server.registerTool("generate_jbe_parts_report", {
     logo: z.boolean().optional().describe("표지에 전북교육청 로고·표어를 넣을지. 기본 true. 학교 자체 문서나 개인 제안서면 false"),
     org: z.string().optional().describe("표지 기관명(예: 군산금강중학교). 모르면 사용자에게 묻는다"),
     date: z.string().optional().describe("표지 날짜 'YYYY. M.' 또는 'YYYY. M. D.'. 없으면 이번 달"),
+    evidence_path: z.string().optional().describe("숫자 출처표를 함께 저장할 .hwpx 절대 경로(예: 보고서 이름 뒤에 (출처표)). 원고에 {출처}·{계산}·{제안} 표시를 적었을 때 쓴다"),
     overwrite: z.boolean().optional().describe("같은 이름의 파일을 덮어쓸지. 기본 false(사용자가 한글에서 고친 파일 보호)"),
   },
-}, async ({ markdown, output_path, front, logo, org, date, overwrite }) => {
-  const { warnings, size, tocPages } = await save(output_path, overwrite, () => generateParts(markdown, { front, logo, org, date, measure }));
+}, async ({ markdown, output_path, front, logo, org, date, evidence_path, overwrite }) => {
+  if (evidence_path) {
+    checkTarget(evidence_path, overwrite, "evidence_path");
+    if (resolve(evidence_path).toLowerCase() === resolve(output_path).toLowerCase()) throw new Error("출처표는 보고서와 다른 이름으로 저장하세요");
+  }
+  const { warnings, size, tocPages, evidence } = await save(output_path, overwrite, () => generateParts(markdown, { front, logo, org, date, evidence: !!evidence_path, measure }));
+  if (evidence_path) await save(evidence_path, overwrite, () => ({ buffer: evidence }));
   return {
     content: [{ type: "text", text: `저장: ${output_path} (${size}KB, 구조 검사 통과)` +
+      (evidence_path ? `\n숫자 출처표: ${evidence_path}` : "") +
       (tocPages ? `\n목차 쪽 번호를 넣고 한글로 다시 열어 모두 맞는 것을 확인함(${tocPages.join(", ")}쪽). 한글에서 내용을 고쳐 쪽이 밀리면 view_in_hangul로 목차를 다시 확인` : "") +
       (warnings.length ? `\n확인할 점:\n- ${warnings.join("\n- ")}` : "") +
       "\n다음: view_in_hangul(file_path=위 경로)로 실제 모양을 확인" }],
@@ -86,12 +93,17 @@ server.registerTool("generate_jbe_onepage", {
   };
 });
 
+function checkTarget(path, overwrite, name = "output_path") {
+  if (!isAbsolute(path)) throw new Error(`${name}는 절대 경로여야 합니다`);
+  if (!/\.hwpx$/i.test(path)) throw new Error(`${name}는 .hwpx로 끝나야 합니다`);
+  const taken = () => new Error("같은 이름의 파일이 이미 있습니다. 다른 이름을 쓰거나, 덮어써도 되면 overwrite: true로 다시 부르세요: " + path);
+  if (!overwrite && existsSync(path)) throw taken();
+  return taken;
+}
+
 // 저장 공통: 경로를 확인하고, 있는 파일은 overwrite일 때만 덮어쓴다
 async function save(output_path, overwrite, make) {
-  if (!isAbsolute(output_path)) throw new Error("output_path는 절대 경로여야 합니다");
-  if (!/\.hwpx$/i.test(output_path)) throw new Error("output_path는 .hwpx로 끝나야 합니다");
-  const taken = () => new Error("같은 이름의 파일이 이미 있습니다. 다른 이름을 쓰거나, 덮어써도 되면 overwrite: true로 다시 부르세요: " + output_path);
-  if (!overwrite && existsSync(output_path)) throw taken();
+  const taken = checkTarget(output_path, overwrite);
   const { buffer, ...rest } = await make();
   mkdirSync(dirname(output_path), { recursive: true });
   try { writeFileSync(output_path, buffer, { flag: overwrite ? "w" : "wx" }); } catch (e) {

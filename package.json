@@ -1,6 +1,6 @@
 {
   "name": "jbe-doc",
-  "version": "0.6.0",
+  "version": "0.7.0",
   "private": true,
   "license": "MIT",
   "repository": "github:SEONGJUN-HAN/jbe-doc",
@@ -10,7 +10,7 @@
     "jbe-doc-mcp": "src/server.mjs"
   },
   "scripts": {
-    "check": "node test/check-parts.mjs && node test/check-own.mjs && node test/check-layout.mjs",
+    "check": "node test/check-parts.mjs && node test/check-own.mjs && node test/check-layout.mjs && node test/check-evidence.mjs",
     "check:hangul": "node test/check-hangul.mjs && node test/check-onepage.mjs",
     "check:toc": "node test/check-toc.mjs",
     "sync-parts": "node scripts/sync-parts.mjs"
