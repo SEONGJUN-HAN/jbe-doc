@@ -1,24 +1,10 @@
-// jbe-doc 엔진(Node 전용 부분): 프리셋 파일 읽기, 목차 쪽 번호 추정(kordoc 조판). 생성 자체는 core.mjs.
-import { readFileSync, readdirSync } from "node:fs";
-import { dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
+// jbe-doc 엔진(Node 전용 부분): 목차 쪽 번호 추정(kordoc 조판). 생성 자체는 core.mjs, 프리셋 읽기는 presets.mjs.
 import { renderDocumentToScene } from "kordoc";
 import { Hwpx } from "./hwpx.mjs";
 import { generateCore } from "./core.mjs";
+import { listPresets, loadPreset } from "./presets.mjs";
 
-const PRESET_DIR = join(dirname(fileURLToPath(import.meta.url)), "..", "presets");
-const readAll = () => readdirSync(PRESET_DIR).filter((f) => f.endsWith(".json")).sort()
-  .map((f) => JSON.parse(readFileSync(join(PRESET_DIR, f), "utf8")));
-
-export function listPresets() {
-  return readAll().map((p) => ({ id: p.id, label: p.label, description: p.description, source: p.source, markdown: p.markdown }));
-}
-
-export function loadPreset(id) {
-  const p = readAll().find((x) => x.id === id);
-  if (!p) throw new Error(`프리셋 '${id}' 없음. 있는 것: ${listPresets().map((x) => x.id).join(", ")}`);
-  return p;
-}
+export { listPresets, loadPreset };
 
 // 목차 쪽 번호: 만든 문서를 kordoc으로 조판해 각 제목이 놓인 쪽을 찾아 자리표지를 숫자로 바꾼다.
 // 쪽 번호는 본문 첫 쪽(목차 다음 쪽)을 1로 센다. kordoc 조판은 한글의 근사치라 어긋날 수 있다.

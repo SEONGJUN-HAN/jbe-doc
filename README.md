@@ -74,12 +74,28 @@ Claude Code(user 범위)와 Claude 데스크톱 앱 설정 양쪽에 MCP로 등�
 | `jbe-번호형` | 청회색 Ⅰ 칸 + 과제 띠 + `가. 1) 가)` | 2026 대입 맞춤형 진학지도 기본계획(중등교육과) |
 
 ## 쓰는 법
-Claude에게 "전북교육청 띠형으로 ○○ 추진계획 만들어 줘"처럼 요청하면 된다. 도구는 두 개다.
+Claude에게 "전북교육청 띠형으로 ○○ 추진계획 만들어 줘"처럼 요청하면 된다. 도구는 다섯 개다.
 - `list_jbe_presets` — 프리셋과 작성법
 - `generate_jbe_report` — 마크다운 → HWPX. 옵션: `dept`(표지 부서), `date`, `org`(학교면 학교명),
   `toc_depth`(`장` 기본 / `절` = 장+절), `toc_pages`(`빈칸` 기본 = 점선만 두고 한글에서 마지막에 직접 입력 / `추정`)
 
-### 마크다운 작성법
+- `list_jbe_parts` — 깔끔 보고서의 부품과 작성법
+- `generate_jbe_parts_report` — 깔끔 보고서: 마크다운 → HWPX. 옵션: `front`(`표지목차` 기본 / `표지` / `목차` / `없음`),
+  `org`(표지 기관명), `date`, `overwrite`(기본 false — 같은 이름의 파일이 있으면 만들지 않음)
+
+- `view_in_hangul` — 만든 문서를 이 PC의 **실제 한글**로 열어 쪽 그림을 보여준다(`pdf_path`를 주면 PDF도 저장). 원본은 복사본으로 열어 건드리지 않는다.
+  윈도우·한글과, 한글 자동화 보안 모듈 등록(`HKCU\Software\HNC\HwpAutomation\Modules`)이 필요하다. 없으면 이유를 알려 준다.
+
+### 깔끔 보고서 (부품 조합)
+**kordoc 없이 돈다**(jszip만 씀). kordoc은 프리셋 방식과 다른 문서 읽기에만 쓴다.
+
+실제 공문서에서 뽑은 제목 띠·장 제목·표와 상자 부품(참고·절차·비교·일정·예산·단계별 운영·체계도·시간계획·결론도출·피라미드·개요·비전체계도·추진과제)을
+복제해 채운다. 상자를 안 닫거나 이름이 틀리면 만들지 않고 고칠 줄을 알려 준다. 작성법은 `list_jbe_parts`, 예시는 `test/부품시험문서.md`, `test/통일성시험문서.md`.
+출처가 다른 부품도 한 문서처럼 보이게 글꼴은 본문과 같은 휴먼명조(11, 참고·개요 상자만 12)로, 줄 간격·폭·선은 `표` 부품에 맞춘다(엔진 `houseStyle`).
+새 부품은 다른 문서의 표를 떼어 오지 말고 이 재료(`chartKit`·`darkKit`·`lineGrid`)로 그린다. `check-parts`의 "통일" 항목이 벗어난 값을 잡는다.
+표지에는 전북교육청 로고·표어가 들어간다. 프리셋 방식과 마크다운 규칙이 다르다.
+
+### 프리셋 마크다운 작성법
 ```
 # 문서 제목
 > 보고 목적 한 문장(…하고자 함)
@@ -96,7 +112,8 @@ Claude에게 "전북교육청 띠형으로 ○○ 추진계획 만들어 줘"처
 
 ## 개발·업데이트
 ```powershell
-npm run check                         # 세 프리셋 생성·재해석·렌더 → test/out/*.png
+npm run check                         # 세 프리셋 + 깔끔 보고서 + 자체 점검 코드(kordoc 막고 생성) → test/out/
+npm run check:hangul                  # 실제 한글로 쪽 그림·PDF 뽑기(윈도우 + 한글)
 node test/validate.mjs test/out/*.hwpx  # hwpx 구조 검사
 node test/sample.mjs                  # 복잡샘플.md → test/sample/
 ```
@@ -107,8 +124,15 @@ node test/sample.mjs                  # 복잡샘플.md → test/sample/
 
 ### 코드 구성
 - `src/core.mjs` — 생성 핵심부(전처리·kordoc·후처리). Node·브라우저 공용. 프리셋 **객체**를 받는다.
-- `src/engine.mjs` — Node 전용: `presets/*.json` 읽기, 목차 쪽 번호 추정(kordoc 조판).
+- `src/engine.mjs` — Node 전용: 목차 쪽 번호 추정(kordoc 조판).
 - `src/server.mjs` — MCP 서버.
+- `src/parts.mjs` — 깔끔 보고서: 작성법, 입력 검사, 생성.
+- `src/lint.mjs` — 표기법·문체 점검(날짜·요일·시각·물결표·외래어·개조식 끝맺음). `src/validate.mjs` — HWPX 구조 검사(XML 문법, 서식 번호, 표 칸 배치).
+- `src/hangul.mjs`·`hangul.ps1` — 한글 자동화. MCP 클라이언트는 환경 변수를 일부만 넘기는데 `TMP`가 없으면 한글이 파일을 못 연다 → `windowsEnv()`가 채운다.
+  `hangul.ps1`은 윈도우 파워셸 5.1이 읽으므로 영문(ASCII)만 쓴다.
+- `src/presets.mjs` — 프리셋 파일 읽기(kordoc 없이).
+- `src/parts/` — 부품 엔진·내장 서식의 **원본**. 공문만들기 HTML판을 다시 빌드하기 전에
+  `npm run sync-parts -- "<공문만들기 폴더>"`로 내보낸다(`--check`를 붙이면 같은지만 확인).
 - 브라우저용 [공문만들기] HTML 도구도 `src/core.mjs`와 `presets/*.json`을 번들해 같은 서식을 쓴다.
 
 ## 알려진 한계 (v0.1)
