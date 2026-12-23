@@ -2,6 +2,7 @@
   "name": "jbe-doc",
   "version": "0.6.0",
   "private": true,
+  "license": "MIT",
   "repository": "github:SEONGJUN-HAN/jbe-doc",
   "description": "전북교육청 개조식 보고서를 실제 공문서 부품으로 만드는 MCP",
   "type": "module",

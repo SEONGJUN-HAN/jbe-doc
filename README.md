@@ -151,5 +151,7 @@ node test/validate.mjs test/out/*.hwpx  # hwpx 구조 검사
 - 쓰는 사람: HWP·PDF 읽기와 한글 없는 PC의 미리보기에 보조 도구로 권한다.
 
 ## 고지
+- 이 저장소의 코드는 [MIT License](LICENSE)로 공개한다. 출처와 라이선스 문구를 남기면 자유롭게 쓰고, 고치고, 나눌 수 있다.
+- **전북특별자치도교육청 로고와 표어 그림은 MIT에 들어가지 않는다.** 권리는 해당 기관에 있다. 기관 문서가 아니면 `logo: false`로 뺀다.
 - kordoc: MIT License, Copyright (c) 2026 chrisryugj. 라이선스 전문은 [NOTICE](NOTICE)에 있다. 이 저장소는 kordoc의 소스를 포함하지 않고 개발용 점검에만 설치해 쓴다.
 - 부품은 공개된 공문서와 사용 허락을 받은 양식에서 뽑았다. 원본 문서는 이 저장소에 포함하지 않는다.
