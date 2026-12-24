@@ -79,17 +79,18 @@ export function createRemote({ keys, publicUrl, workers = 2, keepMs = 3600e3, pe
   const text = (t) => ({ content: [{ type: "text", text: t }] });
 
   function tools(who) {
-    const s = new McpServer({ name: "jbe-doc", version: "0.10.0" }, { instructions: INSTRUCTIONS });
+    const s = new McpServer({ name: "jbe-doc", version: "0.10.1" }, { instructions: INSTRUCTIONS });
     const job = (kind, answer) => async (args) => {
       const t0 = Date.now();
       try { const r = await run(kind, args); log(`${who} ${kind} 만듦 ${Date.now() - t0}ms`); return text(answer(r, args)); }
       catch (e) { log(`${who} ${kind} 못 만듦 ${Date.now() - t0}ms`); return { ...text(e.message), isError: true }; }
     };
+    // 전북AI는 도구 설명을 앞 160자쯤만 챗봇에 넘긴다. 꼭 지킬 말(먼저 볼 것, 링크 그대로)은 맨 앞에 둔다
     const markdown = z.string().max(MAX_MD), org = z.string().max(60).optional(), date = z.string().max(30).optional();
-    s.registerTool("list_jbe_parts", { title: "보고서·공문 작성법", description: "보고서에 쓰는 부품 상자와 원고 작성법, 시행 공문 작성법을 보여준다. 문서를 만들기 전에 대화마다 한 번 본다.", inputSchema: {}, annotations: { readOnlyHint: true } }, async () => text(REMOTE_GUIDE));
+    s.registerTool("list_jbe_parts", { title: "보고서·공문 작성법", description: "문서를 만들기 전에 대화마다 한 번 먼저 부른다. 보고서에 쓰는 부품 상자와 원고 작성법, 시행 공문 작성법을 보여준다.", inputSchema: {}, annotations: { readOnlyHint: true } }, async () => text(REMOTE_GUIDE));
     s.registerTool("generate_jbe_parts_report", {
       title: "깔끔 보고서 만들기", annotations: { destructiveHint: false, openWorldHint: false },
-      description: "원고(마크다운)를 실제 공문서에서 뽑은 부품으로 조립해 표지·목차가 있는 개조식 계획서·보고서 한글 파일(HWPX)을 만들고 내려받는 링크를 준다. 작성법은 list_jbe_parts. 형식이 틀리면 만들지 않고 고칠 줄을 알려 주니 고쳐서 다시 부른다.",
+      description: "표지·목차가 있는 개조식 보고서·계획서를 한글 파일로 만들고 링크를 준다. 먼저 list_jbe_parts로 작성법을 보고 원고를 쓴다. 받은 링크는 그대로 보인다. 원고(마크다운)를 실제 공문서에서 뽑은 부품으로 조립한다. 형식이 틀리면 만들지 않고 고칠 줄을 알려 주니 고쳐서 다시 부른다.",
       inputSchema: {
         markdown: markdown.describe("보고서 원고 전문(list_jbe_parts 작성법)"),
         front: z.enum(FRONTS).optional().describe("앞 쪽. 기본 '표지목차'"),
@@ -103,20 +104,20 @@ export function createRemote({ keys, publicUrl, workers = 2, keepMs = 3600e3, pe
       ((a.front || "표지목차").includes("목차") ? "\n목차의 쪽 번호는 비어 있다. 한글에서 내용을 다 고친 뒤 마지막에 적도록 사용자에게 알릴 것." : "") + tell(r.warnings)));
     s.registerTool("generate_jbe_onepage", {
       title: "한 장 보고서 만들기", annotations: { destructiveHint: false, openWorldHint: false },
-      description: "원고(마크다운)를 A4 한 쪽짜리 한글 파일(HWPX)로 만들고 내려받는 링크를 준다. 정식 보고서의 요약본이나 간단한 사안의 간이 보고에 쓴다. 표지·목차가 없다. 넘치면 알려 주니 내용을 줄여 다시 부른다. 작성법은 list_jbe_parts의 [한 장 보고서].",
+      description: "A4 한 쪽짜리 보고서를 한글 파일로 만들고 링크를 준다. 먼저 list_jbe_parts로 작성법을 보고 원고를 쓴다. 받은 링크는 그대로 보인다. 정식 보고서의 요약본이나 간단한 사안의 간이 보고에 쓴다. 표지·목차가 없다. 넘치면 알려 주니 내용을 줄여 다시 부른다. 작성법은 list_jbe_parts의 [한 장 보고서].",
       inputSchema: { markdown: markdown.describe("한 장 보고서 원고 전문"), org: org.describe("제목 아래에 적을 기관·부서명. 없으면 적지 않음"), date: date.describe("제목 아래에 적을 날짜 'YYYY. M. D.'. 없으면 적지 않음") },
     }, job("onepage", (r, a) => "만들었습니다.\n" + link(keep(r.buffer, fileName(a.markdown)), fileName(a.markdown)) + after +
       (r.pages ? `\n쪽수는 어림으로 ${r.pages}쪽이다. 한글에서 열어 쪽수를 확인하도록 사용자에게 알릴 것.` : "") + tell(r.warnings)));
     s.registerTool("generate_jbe_letter", {
       title: "시행 공문 본문 만들기", annotations: { destructiveHint: false, openWorldHint: false },
-      description: "시행 공문의 수신·제목·본문·붙임을 항목 기호(1. 가. 1))와 '끝.' 표시에 맞춰 쓴다. 업무관리시스템에 붙여 넣을 글과 한글 파일 링크를 준다. 기관명·결재·문서번호는 시스템이 붙이므로 넣지 않는다. 작성법은 list_jbe_parts의 [딸린 문서].",
+      description: "시행 공문 본문을 글과 한글 파일 링크로 준다. 먼저 list_jbe_parts의 [딸린 문서]에서 작성법을 본다. 받은 링크는 그대로 보인다. 수신·제목·본문·붙임을 항목 기호(1. 가. 1))와 '끝.' 표시에 맞춰 쓴다. 기관명·결재·문서번호는 업무관리시스템이 붙이므로 넣지 않는다.",
       inputSchema: { markdown: markdown.describe("공문 원고(# 제목 / 수신: / - 항목 / 붙임: )") },
     }, job("letter", (r, a) => `제목: ${r.title}\n\n[붙여 넣을 본문]\n${r.text}\n\n` + link(keep(r.buffer, fileName(a.markdown, "(공문)")), fileName(a.markdown, "(공문)")) + after + tell(r.warnings)));
     return s;
   }
 
   const who = (req) => {
-    const h = req.headers, raw = (/^Bearer\s+(\S+)$/i.exec(h.authorization || "") || [])[1] || h["x-api-key"];
+    const h = req.headers, raw = (/^Bearer\s+(\S+)$/i.exec(h.authorization || "") || [])[1] || h["x-api-key"] || new URL(req.url, "http://x").searchParams.get("key");   // 헤더를 넣을 수 없는 대화창은 주소 끝의 ?key=
     if (typeof raw !== "string" || !raw) return null;
     const got = sha(raw); let hit = null;
     for (const k of keys) if (timingSafeEqual(k.hash, got)) hit = k;

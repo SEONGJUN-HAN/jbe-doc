@@ -30,6 +30,8 @@ ok("키가 없거나 짧으면 열지 않음", throws(() => readKeys("")) && thr
 const S = await open(), c = await connect(S.root);
 const names = (await c.listTools()).tools.map((t) => t.name).sort();
 ok("도구 4개", names.join() === "generate_jbe_letter,generate_jbe_onepage,generate_jbe_parts_report,list_jbe_parts", names.join());
+ok("주소 끝의 키로도 접속", (await fetch(S.root + "/mcp?key=" + KEY, { method: "POST", headers: { "content-type": "application/json", accept: "application/json, text/event-stream" }, body: '{"jsonrpc":"2.0","id":1,"method":"tools/list"}' })).status === 200);
+ok("도구 설명 앞 160자에 작성법과 링크 안내", (await c.listTools()).tools.every((t) => t.name === "list_jbe_parts" ? /먼저 부른다/.test(t.description.slice(0, 160)) : /list_jbe_parts/.test(t.description.slice(0, 150)) && /링크는 그대로/.test(t.description.slice(0, 150))));
 for (const [n, h] of [["키 없음", {}], ["틀린 키", { authorization: "Bearer " + "x".repeat(36) }]]) ok(`${n} 거절`, (await post(S.root, '{"jsonrpc":"2.0","id":1,"method":"tools/list"}', h)).status === 401);
 
 const md = readFileSync(join(here, "부품시험문서.md"), "utf8"), one = readFileSync(join(here, "한장시험문서.md"), "utf8");
