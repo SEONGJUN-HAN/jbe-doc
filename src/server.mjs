@@ -15,7 +15,7 @@ import { generateLetter } from "./letter.mjs";
 // 시험용: JBE_NO_HANGUL=1이면 한글을 켜지 않는다
 const measure = process.env.JBE_NO_HANGUL ? async () => { throw new Error("한글을 쓰지 않도록 설정됨"); } : measureInHangul;
 
-const server = new McpServer({ name: "jbe-doc", version: "0.8.0" }, {
+const server = new McpServer({ name: "jbe-doc", version: "0.10.0" }, {
   instructions:
     "전북특별자치도교육청 관행에 맞춘 개조식 보고서(계획서)를 HWPX로 만든다. 공식 표준 서식은 아니다(실제 공문서에서 뽑은 부품). 만드는 길은 두 가지다. " +
     "(1) 깔끔 보고서 generate_jbe_parts_report: 표지·목차가 있는 계획서·보고서. " +
@@ -28,14 +28,14 @@ const server = new McpServer({ name: "jbe-doc", version: "0.8.0" }, {
 
 server.registerTool("list_jbe_parts", {
   title: "깔끔 보고서 부품과 작성법",
-  description: "깔끔 보고서(부품 조합)에서 쓸 수 있는 부품(참고·절차·비교·일정·예산·단계별 운영·체계도·시간계획·결론도출·피라미드)과 마크다운 작성법을 보여준다. generate_jbe_parts_report를 쓰기 전에 본다.",
+  description: "깔끔 보고서(부품 조합)에서 쓸 수 있는 부품(참고·절차·비교·일정·예산·단계별 운영·체계도·시간계획·결론도출·피라미드·사진)과 마크다운 작성법을 보여준다. generate_jbe_parts_report를 쓰기 전에 본다.",
   inputSchema: {},
   annotations: { readOnlyHint: true },
 }, async () => ({ content: [{ type: "text", text: PARTS_GUIDE }] }));
 
 server.registerTool("generate_jbe_parts_report", {
   title: "깔끔 보고서 만들기(부품 조합)",
-  description: "마크다운을 실제 공문서에서 뽑은 부품(제목 띠·장 제목·표·절차·일정표·예산표·체계도 등)으로 조립해 개조식 계획서·보고서 HWPX를 만든다. " +
+  description: "마크다운을 실제 공문서에서 뽑은 부품(제목 띠·장 제목·표·절차·일정표·예산표·체계도·사진 칸 등)으로 조립해 개조식 계획서·보고서 HWPX를 만든다. " +
     "작성법은 list_jbe_parts를 따른다. 상자를 안 닫았거나 이름이 틀리면 만들지 않고 고칠 줄을 알려 준다.",
   inputSchema: {
     markdown: z.string().describe("보고서 마크다운 전문(list_jbe_parts 작성법)"),

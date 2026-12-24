@@ -7,12 +7,15 @@ import { fileURLToPath } from "node:url";
 import { generateParts } from "../src/parts.mjs";
 import { measureInHangul, viewInHangul } from "../src/hangul.mjs";
 import { readLayout, tocMistakes } from "../src/layout.mjs";
+import { bmp } from "./사진만들기.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url)), out = join(here, "out", "toc");
 mkdirSync(out, { recursive: true });
 const N = +(process.argv[2] || 12), from = +(process.argv[3] || 1);
 const src = ["부품시험문서.md", "통일성시험문서.md"].map((f) => readFileSync(join(here, f), "utf8")).join("\n");
 const boxes = src.match(/^:::\S[\s\S]*?^:::$/gm), tables = src.match(/(?:^\|.*\|$\n?){3,}/gm) || [];
+const shot = [[1200, 900], [900, 1200], [1600, 900]].map(([w, h], i) => { const f = join(out, `사진${i}.bmp`); writeFileSync(f, bmp(w, h)); return f; });
+boxes.push(`:::사진 2칸\n집합 연수 | 1차 @ ${shot[0]}\n컨설팅 @ ${shot[1]}\n사례 나눔 @ ${shot[2]}\n:::`, `:::사진 1칸\n전경 @ ${shot[2]}\n:::`, `:::사진 3칸 6장\n:::`, `:::사진 3칸 세로\n전 @ ${shot[1]}\n중 @ ${shot[1]}\n후 @ ${shot[1]}\n:::`);
 const words = "학교 업무 지원 계획 점검 담당자 자료 제출 일정 조정 결과 공유 현장 의견 반영 안내 교육지원청 협의 운영 개선 확인 예산 집행 기준 마련 추진".split(" ");
 const heads = ["추진 배경", "현황과 문제점", "추진 방향", "세부 추진 과제", "추진 일정과 역할", "성과 관리와 기대 효과", "행정 사항", "예산 집행 계획(안)", "2027년 달라지는 점", "질의·응답 정리"];
 const read = `import sys,json,pymupdf

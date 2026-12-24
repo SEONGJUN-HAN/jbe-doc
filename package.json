@@ -1,6 +1,6 @@
 {
   "name": "jbe-doc",
-  "version": "0.8.0",
+  "version": "0.10.0",
   "private": true,
   "license": "MIT",
   "repository": "github:SEONGJUN-HAN/jbe-doc",
@@ -10,9 +10,10 @@
     "jbe-doc-mcp": "src/server.mjs"
   },
   "scripts": {
-    "check": "node test/check-parts.mjs && node test/check-own.mjs && node test/check-layout.mjs && node test/check-evidence.mjs && node test/check-followup.mjs",
-    "check:hangul": "node test/check-hangul.mjs && node test/check-onepage.mjs && node test/check-followup.mjs --hangul",
+    "check": "node test/check-parts.mjs && node test/check-own.mjs && node test/check-layout.mjs && node test/check-evidence.mjs && node test/check-followup.mjs && node test/check-photo.mjs && node test/check-remote.mjs",
+    "check:hangul": "node test/check-hangul.mjs && node test/check-onepage.mjs && node test/check-followup.mjs --hangul && node test/check-photo.mjs --hangul",
     "check:toc": "node test/check-toc.mjs",
+    "remote": "node src/remote.mjs",
     "sync-parts": "node scripts/sync-parts.mjs"
   },
   "dependencies": {

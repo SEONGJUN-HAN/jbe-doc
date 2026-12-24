@@ -24,7 +24,7 @@ ok("도구 7개", names.sort().join() === ["edit_jbe_report", "generate_jbe_lett
 // 작성법에 실린 부품 예시가 실제로 만들어지는지
 const guide = (await client.callTool({ name: "list_jbe_parts", arguments: {} })).content[0].text;
 const boxes = (guide.slice(guide.indexOf("[부품 상자]")).match(/^:::\S[\s\S]*?^:::$/gm) || []);
-ok("작성법 부품 14개", boxes.length === 14, String(boxes.length));
+ok("작성법 부품 15개", boxes.length === 15, String(boxes.length));
 const g = await call({ markdown: `# 작성법 시험\n> 부품을 확인하고자 함\n## 부품\n${boxes.join("\n\n")}\n`, output_path: join(out, "작성법.hwpx"), front: "없음" });
 ok("작성법 예시 생성", !g.err && !/부품이 없어/.test(g.text), g.text);
 

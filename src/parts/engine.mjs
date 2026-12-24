@@ -452,9 +452,9 @@ export function parseMd(md) {
     // :::비전체계도 … ::: ('비전 | 글', '과제 | 이름 : 세부, 세부 | 이름 : 세부')  /  :::추진과제 … ::: ('과제명 | 세부 | 세부')
     // :::개요 … ::: ('목적 | 내용')  /  :::절차 시기 … ::: (마지막 칸이 맨 아랫줄)
     // :::예산 … ::: ('구분 | 산출 근거 | 금액')
-    if ((m = line.match(/^\s*:::\s*(참고|비전\s*체계도?|비전\s*목표|추진\s*과제|과제\s*총괄표?|사업\s*개요|개요|절차|현행\s*[·ㆍ・]?\s*개선\s*비교|현행\s*[·ㆍ・]?\s*개선|비교|추진\s*일정표?|일정표?|예산표?|단계별\s*운영|단계별|운영|체계도|추진\s*체계|시간\s*계획|시간표|일과|세부\s*일정|결론\s*도출|피라미드)\s*(.*)$/))) {
+    if ((m = line.match(/^\s*:::\s*(참고|활동\s*사진|사진\s*대지|사진|비전\s*체계도?|비전\s*목표|추진\s*과제|과제\s*총괄표?|사업\s*개요|개요|절차|현행\s*[·ㆍ・]?\s*개선\s*비교|현행\s*[·ㆍ・]?\s*개선|비교|추진\s*일정표?|일정표?|예산표?|단계별\s*운영|단계별|운영|체계도|추진\s*체계|시간\s*계획|시간표|일과|세부\s*일정|결론\s*도출|피라미드)\s*(.*)$/))) {
       const k0 = m[1].replace(/\s/g, "");
-      const kind = /비전/.test(k0) ? "비전" : /과제/.test(k0) ? "과제" : /개요/.test(k0) ? "개요" : /결론/.test(k0) ? "결론" : /피라미드/.test(k0) ? "피라미드" : /시간|일과|세부일정/.test(k0) ? "시간계획" : /비교|개선/.test(k0) ? "비교" : /일정/.test(k0) ? "일정" : /예산/.test(k0) ? "예산" : /단계별|운영/.test(k0) ? "운영" : /체계/.test(k0) ? "체계도" : k0;
+      const kind = /사진/.test(k0) ? "사진" : /비전/.test(k0) ? "비전" : /과제/.test(k0) ? "과제" : /개요/.test(k0) ? "개요" : /결론/.test(k0) ? "결론" : /피라미드/.test(k0) ? "피라미드" : /시간|일과|세부일정/.test(k0) ? "시간계획" : /비교|개선/.test(k0) ? "비교" : /일정/.test(k0) ? "일정" : /예산/.test(k0) ? "예산" : /단계별|운영/.test(k0) ? "운영" : /체계/.test(k0) ? "체계도" : k0;
       const label = m[2].trim();
       const body = [];
       i++;
@@ -490,6 +490,18 @@ export function parseMd(md) {
   const items = blocks.filter((b) => b.t === "item");
   if (items.length && !items.some((b) => b.depth === 0)) for (const b of items) b.depth--;
   return blocks;
+}
+
+/** 사진 상자 → { cols, tall, slots: [{ title, sub, path }] }. 머리의 '3칸'·'4장'·'세로'를 읽고, 장수보다 줄이 모자라면 빈 칸으로 채운다 */
+export function photoSlots(b) {
+  const num = (re, d, lo, hi) => { const m = (b.label || "").match(re); return m ? Math.min(hi, Math.max(lo, +m[1])) : d; };
+  const slots = b.lines.map((l) => {
+    const m = l.match(/(?:^|\s)@\s*(\S.*?)\s*$/), [title = "", ...rest] = (m ? l.slice(0, m.index) : l).replace(/\*\*/g, "").split("|").map((t) => t.trim()).filter(Boolean);
+    return { title, sub: rest.join(", "), path: m ? m[1] : null };
+  });
+  const n = num(/(\d+)\s*장/, 0, 1, 40);
+  while (slots.length < Math.max(1, n)) slots.push({ title: "", sub: "", path: null });
+  return { cols: Math.min(num(/(\d+)\s*칸/, 2, 1, 3), slots.length), tall: /세로/.test(b.label || ""), slots };
 }
 
 // 인라인 **굵게** → [{text,bold}]
@@ -913,7 +925,7 @@ export function buildSection(sec, header, blocks, opts = {}) {
         const colOf = (v) => xs.findIndex((q) => Math.abs(q - v) <= E);
         const out = specs.map(({ proto, a, b, r, h, o }) => {
           const bf = H.bfSides(blankBf, { left: vOn(a, r) ? lineBf : null, right: vOn(b, r) ? lineBf : null, top: hOn(r, a, b) ? lineBf : null, bottom: hOn(r + (o.rs || 1), a, b) ? lineBf : null }, o.fill || null);
-          let tc = o.rows ? hangCell(proto.xml, o.rows) : o.bullets ? bulletCell(proto.xml, o.bullets) : setCellLines(proto.xml, [o.text || ""]);
+          let tc = o.lines ? setCellLines(proto.xml, o.lines) : o.rows ? hangCell(proto.xml, o.rows) : o.bullets ? bulletCell(proto.xml, o.bullets) : setCellLines(proto.xml, [o.text || ""]);
           if (o.slim) tc = slimMargin(tc, 250);
           if (b - a < 1100) tc = slimMargin(tc, 0);  // 여백이 칸보다 넓으면 한글이 칸을 넓힌다
           if (o.cp) tc = tc.replace(/charPrIDRef="\d+"/g, `charPrIDRef="${o.cp}"`);
@@ -1074,6 +1086,55 @@ export function buildSection(sec, header, blocks, opts = {}) {
     return assembleTable(x, [{ tc: num, c: 0, r: 0, w: nw, h: 2300 }, { tc: ttl, c: 1, r: 0, w: need - nw, h: 2300 }]);
   };
   const secCp = {};
+  // 사진: '설명 | 둘째 줄' 한 줄이 사진 한 장. 위는 사진 칸(없으면 빈칸), 아래는 설명 칸
+  // 표가 통째로 다음 쪽으로 밀리지 않게 사진 한 줄마다 표를 따로 둔다
+  let photoNo = 0;
+  const photoParas = new Set();
+  const photoBlock = (b) => {
+    const { cols, tall, slots } = photoSlots(b), K = chartKit(), W = K.W, gw = 600, bw = (W - (cols - 1) * gw) / cols;
+    if (slots.length > 12) warnings.push("사진이 12장을 넘어 붙임이 길어짐");
+    const air = opts.onePage ? Math.max(0.55, TIGHT[opts.onePage.tight || 0][1]) : 1;
+    const ph = Math.round((tall ? Math.min(34000, bw * 4 / 3) : cols === 1 ? 26000 : bw * 3 / 4) * air);
+    const named = slots.some((t) => t.title || t.sub), two = slots.some((t) => t.title && t.sub), body = cpOf(K.bodyP.xml);
+    const ch = Math.max(K.headP.h, (two ? 2 : 1) * cellLineH(K.headP.xml) + 500), xs = [...Array(cols)].map((_, i) => i * (bw + gw));
+    const rows = [];
+    for (let i = 0; i < slots.length; i += cols) rows.push(slots.slice(i, i + cols));
+    return rows.map((row, ri) => {
+      const G = lineGrid(W, K.blankBf, K.lineBf), last = ri === rows.length - 1, pics = [], cuts = xs.flatMap((v) => [v, v + bw]);
+      const at = (a) => { const k = xs.findIndex((v) => Math.abs(v - a) < G.E); return k >= 0 && k < row.length ? k : -1; };
+      row.forEach((_, k) => { G.rect(xs[k], xs[k] + bw, 0, named ? 2 : 1); if (named) G.hline(1, xs[k], xs[k] + bw); });
+      G.span(cuts, 0, ph, (a, e, r, h) => {
+        const k = at(a);
+        if (k < 0) return G.cell(K.blankP, a, e, r, h);
+        const f = (opts.photoData || [])[photoNo++];
+        G.cell(K.headP, a, e, r, h, { text: f ? `@@PIC${pics.push(picXml(f, bw - 500, ph - 500)) - 1}@@` : "", loose: true });
+      });
+      if (named) G.span(cuts, 1, ch, (a, e, r, h) => {
+        const k = at(a), t = k >= 0 && row[k];
+        if (!t) return G.cell(K.blankP, a, e, r, h);
+        G.cell(K.headP, a, e, r, h, { lines: t.title && t.sub ? [t.title, t.sub] : [t.title || t.sub], fill: K.fillBf });
+      });
+      if (!last) G.cell(K.blankP, 0, W, named ? 2 : 1, 600);
+      let x = G.build(ri ? freshIds(K.x) : K.x);
+      x = editCells(x, (q) => {
+        if (/@@PIC\d+@@/.test(q.text)) return q.xml.replace(/<hp:t>@@PIC(\d+)@@<\/hp:t>/, (_, i) => pics[+i] + "<hp:t/>").replace(/<hp:cellMargin [^>]*>/, '<hp:cellMargin left="140" right="140" top="140" bottom="140"/>').replace(/^(<hp:tc\b[^>]*?)hasMargin="0"/, '$1hasMargin="1"')
+          .replace(/paraPrIDRef="(\d+)"/, (_, pp) => `paraPrIDRef="${H.houseLine(pp, 100)}"`);
+        let i = 0;   // 설명 둘째 줄(날짜·장소)은 굵지 않게
+        return (q.xml.match(/<hp:p\b/g) || []).length === 2 ? q.xml.replace(/<hp:p\b[\s\S]*?<\/hp:p>/g, (p) => (i++ ? p.replace(/charPrIDRef="\d+"/g, `charPrIDRef="${body}"`) : p)) : null;
+      });
+      if (!last) x = x.replace(/^(<hp:p\b[^>]*?paraPrIDRef=")(\d+)/, (_, a, pp) => a + H.houseLine(pp, 100));   // 사진 줄 사이가 벌어지지 않게
+      photoParas.add(x);
+      return x;
+    }).join("");
+  };
+  // 그림 한 장: 비율을 지켜 maxW×maxH 안에 맞춘다(1화소 = 75)
+  const picXml = (f, maxW, maxH) => {
+    const ow = f.w * 75, oh = f.h * 75, k = Math.min(maxW / ow, maxH / oh), w = Math.round(ow * k), h = Math.round(oh * k), id = 1500000000 + Math.floor(Math.random() * 1e8);
+    return `<hp:pic id="${id}" zOrder="0" numberingType="PICTURE" textWrap="TOP_AND_BOTTOM" textFlow="BOTH_SIDES" lock="0" dropcapstyle="None" href="" groupLevel="0" instid="${id + 1}" reverse="0"><hp:offset x="0" y="0"/><hp:orgSz width="${ow}" height="${oh}"/><hp:curSz width="${w}" height="${h}"/><hp:flip horizontal="0" vertical="0"/><hp:rotationInfo angle="0" centerX="${Math.round(w / 2)}" centerY="${Math.round(h / 2)}" rotateimage="1"/>`
+      + `<hp:renderingInfo><hc:transMatrix e1="1" e2="0" e3="0" e4="0" e5="1" e6="0"/><hc:scaMatrix e1="${(w / ow).toFixed(6)}" e2="0" e3="0" e4="0" e5="${(h / oh).toFixed(6)}" e6="0"/><hc:rotMatrix e1="1" e2="0" e3="0" e4="0" e5="1" e6="0"/></hp:renderingInfo>`
+      + `<hp:imgRect><hc:pt0 x="0" y="0"/><hc:pt1 x="${ow}" y="0"/><hc:pt2 x="${ow}" y="${oh}"/><hc:pt3 x="0" y="${oh}"/></hp:imgRect><hp:imgClip left="0" right="${ow}" top="0" bottom="${oh}"/><hp:inMargin left="0" right="0" top="0" bottom="0"/><hp:imgDim dimwidth="${ow}" dimheight="${oh}"/><hc:img binaryItemIDRef="${f.id}" bright="0" contrast="0" effect="REAL_PIC" alpha="0"/><hp:effects/>`
+      + `<hp:sz width="${w}" widthRelTo="ABSOLUTE" height="${h}" heightRelTo="ABSOLUTE" protect="0"/><hp:pos treatAsChar="1" affectLSpacing="0" flowWithText="1" allowOverlap="0" holdAnchorAndSO="0" vertRelTo="PARA" horzRelTo="PARA" vertAlign="TOP" horzAlign="LEFT" vertOffset="0" horzOffset="0"/><hp:outMargin left="0" right="0" top="0" bottom="0"/></hp:pic>`;
+  };
   // 결론도출: 위 상자들('제목 | 내용')에서 선이 내려와 하나로 모여 아래 결론 상자로. 결론은 '---' 아래 줄(없으면 마지막 줄)
   const convergeBlock = (lines, label) => {
     const K = chartKit(), D = darkKit(K);
@@ -1179,7 +1240,7 @@ export function buildSection(sec, header, blocks, opts = {}) {
     });
     return assembleTable(x, fitCells(out));
   };
-  const BOX = { 결론: (b) => convergeBlock(b.lines, b.label), 피라미드: (b) => pyramidBlock(b.lines), 시간계획: (b) => timeBlock(b.lines), 운영: (b) => stageBlock(b.lines),체계도: (b) => chartBlock(b.lines), 절차: (b) => stepBlock(b.lines, b.label), 비전: (b) => visionBlock(b.lines), 과제: (b) => taskBlock(b.lines, b.label), 개요: (b) => overviewBlock(b.lines),비교: (b) => compareBlock(b.lines, b.label), 일정: (b) => scheduleBlock(b.lines, b.label), 예산: (b) => budgetBlock(b.lines, b.label) };
+  const BOX = { 사진: photoBlock, 결론: (b) => convergeBlock(b.lines, b.label), 피라미드: (b) => pyramidBlock(b.lines), 시간계획: (b) => timeBlock(b.lines), 운영: (b) => stageBlock(b.lines),체계도: (b) => chartBlock(b.lines), 절차: (b) => stepBlock(b.lines, b.label), 비전: (b) => visionBlock(b.lines), 과제: (b) => taskBlock(b.lines, b.label), 개요: (b) => overviewBlock(b.lines),비교: (b) => compareBlock(b.lines, b.label), 일정: (b) => scheduleBlock(b.lines, b.label), 예산: (b) => budgetBlock(b.lines, b.label) };
   // 역할별 부품: 다른 문서에서 고른 부품이 있으면 그것을, 없으면 바탕 문서의 것을 쓴다
   const hasPart = (role) => !!(opts.blockData || {})[role];
   const roleXml = (role, idx) => (hasPart(role) ? blockXml(role) : clone(idx));
@@ -1332,7 +1393,7 @@ export function buildSection(sec, header, blocks, opts = {}) {
       out.push(x); firstInChapter = true; subNo = 0; counters.length = 0; continue;
     }
     if (b.t === "box") {
-      if (!blockXml({ 절차: "절차3", 결론: "체계도", 피라미드: "체계도", 비전: "체계도", 과제: "체계도", 개요: "참고" }[b.kind] || b.kind)) { warnings.push(`'${b.kind}' 부품이 없어 일반 항목으로 넣음`); for (const l of b.lines) out.push(itemXml(levelOf(0), "", l.replace(/\|/g, " / "), { noSym: true })); continue; }
+      if (!blockXml({ 사진: "체계도", 절차: "절차3", 결론: "체계도", 피라미드: "체계도", 비전: "체계도", 과제: "체계도", 개요: "참고" }[b.kind] || b.kind)) { warnings.push(`'${b.kind}' 부품이 없어 일반 항목으로 넣음`); for (const l of b.lines) out.push(itemXml(levelOf(0), "", l.replace(/\|/g, " / "), { noSym: true })); continue; }
       if (!firstInChapter) out.push(spacer());
       out.push(BOX[b.kind] ? BOX[b.kind](b) : boxBlock(b.kind, b.lines, b.label));
       firstInChapter = false; continue;
@@ -1425,7 +1486,7 @@ export function buildSection(sec, header, blocks, opts = {}) {
     }
   }
   const pre = sec.slice(0, P[0].s), post = sec.slice(P[P.length - 1].e);
-  return { xml: pre + out.join("") + post, analysis: A, scheme, chain, warnings };
+  return { xml: pre + out.join("") + post, analysis: A, scheme, chain, warnings, photoParas };
 }
 
 // 칸 목록으로 표를 다시 짠다: cells = [{ tc(칸 XML), c, r, w, h, cs?, rs? }]
@@ -1532,13 +1593,14 @@ function buildTable(px, rows, H) {
 // ───────────── 한 장 보고서: 빈틈 좁히기 ─────────────
 // 문서 전체를 같은 비율로 좁힌다(일부만 좁히면 부품끼리 달라 보인다). 글자 크기는 건드리지 않는다.
 export const TIGHT = [[160, 1], [155, 0.92], [150, 0.84], [142, 0.72], [134, 0.6], [126, 0.48]];   // [줄 간격 %, 빈 줄·칸 높이 배율]
-function tighten(sec, H, k) {
+function tighten(sec, H, k, keep) {
   const [ls, air] = TIGHT[k], floor = Math.round(1100 * ls / 100) + 60;   // 칸은 글자 한 줄 높이 아래로 줄이지 않는다
   sec = sec.replace(/(<hp:margin header=")\d+(" footer=")\d+("[^>]*? top=")\d+(" bottom=")\d+/, "$11417$21417$32834$42834");
   if (!k) return sec;
   H.xml = H.xml.replace(/<hh:lineSpacing type="PERCENT" value="(\d+)"/g, (m, v) => (+v > ls && +v <= 180 ? m.replace(/value="\d+"/, `value="${ls}"`) : m));
   splitTopParas(sec).map((p) => p.xml).forEach((x, i) => {
     let y = x;
+    if (keep.has(x)) return;   // 사진 칸은 만들 때 이미 줄였다
     if (!/<hp:(tbl|secPr|pic)\b/.test(x) && !textOf(x).trim()) y = x.replace(/(<hp:run charPrIDRef=")(\d+)/g, (_, a, cp) => a + H.scaled(cp, air));
     else if (i && /<hp:tbl\b/.test(x) && !/^\s*</.test(textOf(x).replace(/&lt;/g, "<"))) y = x.replace(/(<hp:cellSz width="\d+" height=")(\d+)/g, (_, a, h) => a + (+h > floor ? Math.max(floor, Math.round(+h * air)) : h));
     if (y !== x) sec = sec.replace(x, () => y);
@@ -1611,6 +1673,22 @@ async function copyBinData(zip, bz, xml) {
   return xml;
 }
 
+// 사진(JPEG)을 문서에 담는다: photos = [{ bytes, w, h } | null] (사진 칸 순서) → [{ id, w, h } | null]
+async function addPhotos(zip, photos) {
+  if (!photos?.some(Boolean)) return [];
+  const name = "Contents/content.hpf", items = [];
+  let hpf = await zip.file(name).async("string"), n = Math.max(0, ...[...hpf.matchAll(/<opf:item id="image(\d+)"/g)].map((m) => +m[1]));
+  const out = photos.map((f) => {
+    if (!f) return null;
+    const id = "image" + ++n;
+    zip.file(`BinData/${id}.jpg`, f.bytes);
+    items.push(`<opf:item id="${id}" href="BinData/${id}.jpg" media-type="image/jpg" isEmbeded="1"/>`);
+    return { id, w: f.w, h: f.h };
+  });
+  zip.file(name, hpf.replace("</opf:manifest>", items.join("") + "</opf:manifest>"));
+  return out;
+}
+
 // ───────────── 입구 ─────────────
 export async function fillTemplate(JSZip, templateBytes, md, opts = {}) {
   const zip = await JSZip.loadAsync(templateBytes);
@@ -1640,8 +1718,9 @@ export async function fillTemplate(JSZip, templateBytes, md, opts = {}) {
     frontData[k] = { header: await bz.file("Contents/header.xml").async("string"), paras: splitTopParas(bs).map((p) => p.xml) };
   }
   if (frontData.cover || frontData.toc) Object.assign(frontData, { org: fr.org, date: fr.date, pages: fr.pages });
-  const r = buildSection(sec, header, blocks, { ...opts, blockData, frontData });
-  if (opts.onePage) r.xml = tighten(r.xml, header, opts.onePage.tight || 0);
+  const photoData = await addPhotos(zip, opts.photos);
+  const r = buildSection(sec, header, blocks, { ...opts, blockData, frontData, photoData });
+  if (opts.onePage) r.xml = tighten(r.xml, header, opts.onePage.tight || 0, r.photoParas);
   zip.file(secName, addCellLinesegs(r.xml, header.xml));
   zip.file("Contents/header.xml", header.xml);
   // 다른 구역(section1..)은 견본 내용이라 지운다

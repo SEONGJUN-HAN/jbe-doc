@@ -8,6 +8,7 @@ import { fillTemplate, parseMd, TIGHT } from "./parts/engine.mjs";
 import { countPages, measureInHangul } from "./hangul.mjs";
 import { chapterPages, layoutNotes, readLayout, readToc } from "./layout.mjs";
 import { readReport, strayNumbers } from "./read.mjs";
+import { loadPhotos, splitPhotos } from "./photo.mjs";
 import { checkFiles, evidenceNotes, evidenceTable, splitEvidence } from "./evidence.mjs";
 import { PRESET_FILES, PRESET_BLOCKS, PRESET_FRONT } from "./parts/preset.mjs";
 
@@ -117,6 +118,16 @@ export const PARTS_GUIDE = `깔끔 보고서 — 실제 공문서에서 뽑은 �
 과제 | 맞춤형 지원
 :::
 
+▸ 사진(활동 사진, 시설 전·후, 사진대지): 설명 | 날짜·장소 @ 사진 파일 절대 경로. 한 줄이 한 장
+:::사진 2칸
+집합 연수 | 2027. 4. 15.(목)
+찾아가는 컨설팅 | 2027. 6. 3.(목)
+:::
+- 파일이 있으면 줄 끝에 " @ C:\\폴더\\사진.jpg". 없으면 그 자리는 빈칸으로 두어 한글에서 넣는다. jpg·png만(휴대전화 heic는 바꿔 저장)
+- 머리에 "1칸"~"3칸"(한 줄에 놓을 수, 기본 2칸), "세로"(세로로 찍은 사진), "6장"(설명 없는 빈칸을 그 수만큼)
+- 여러 장이면 "## 붙임 1. 활동 사진" 아래에 둔다. 설명은 짧은 명사형. 사진을 보지 않았으면 내용을 짐작해 쓰지 않는다
+- 학생 얼굴이 나온 사진은 동의를 받았는지 사용자에게 확인한다
+
 [한 장 보고서] generate_jbe_onepage. 부품과 문법은 위와 같고 표지·목차 없이 A4 한 쪽에 맞춘다.
 쓰임은 두 가지다. 어느 쪽인지 말이 없으면, 완성된 보고서가 있으면 (가), 없으면 (나)로 본다.
 (가) 요약 보고 — 정식 보고서를 만든 뒤 한 쪽으로 줄일 때
@@ -193,22 +204,23 @@ export function checkMarkdown(md) {
 }
 
 // 근거 표시를 떼어 낸다. 잘못 적은 표시가 보고서에 찍히지 않게, 읽지 못하면 만들지 않는다
-async function takeEvidence(markdown) {
-  const ev = splitEvidence(cleanMd(markdown));
+// files: false면 원고에 적힌 파일 위치를 열지 않는다(서버용. 남이 보낸 원고로 서버 안의 파일을 읽지 못하게)
+async function takeEvidence(markdown, load = loadPhotos, files = true) {
+  const ph = splitPhotos(cleanMd(markdown)), ev = splitEvidence(ph.md);
   if (ev.errors.length) throw new Error("근거 표시를 고쳐 주세요\n- " + ev.errors.slice(0, 12).join("\n- "));
-  const problems = await checkFiles(ev);
-  return { ev, notes: [...evidenceNotes(ev), ...problems] };
+  const problems = files ? await checkFiles(ev) : [];
+  return { ev, photos: await load(ph.refs), notes: [...evidenceNotes(ev), ...problems] };
 }
 
 /** 마크다운 → { buffer, warnings, tocPages, evidence }. front: 표지목차|표지|목차|없음. logo: 표지의 교육청 로고·표어.
  *  목차 쪽 번호는 한글로 두 번 확인해 모두 맞을 때만 넣는다. 틀린 번호보다 빈칸이 낫다 */
-export async function generateParts(markdown, { front = "표지목차", org, date, logo = true, evidence = false, sourcePath, measure = measureInHangul } = {}) {
+export async function generateParts(markdown, { front = "표지목차", org, date, logo = true, evidence = false, sourcePath, measure = measureInHangul, photos: load, files } = {}) {
   const f = { org, date, logo };
   if (front.includes("표지")) f.cover = dec(PRESET_FRONT.cover);
   if (front.includes("목차")) f.toc = dec(PRESET_FRONT.toc);
-  const { ev, notes } = await takeEvidence(markdown), src = ev.md;
+  const { ev, notes, photos } = await takeEvidence(markdown, load, files), src = ev.md;
   const stray = sourcePath ? strayNumbers(src, await readReport(sourcePath)) : [];
-  let r = await build(src, { front: f }), L = null, tocPages = null, why = "";
+  let r = await build(src, { front: f, photos }), L = null, tocPages = null, why = "";
   try {
     L = await readLayout(await measure(r.buffer));
     if (f.toc) {
@@ -216,7 +228,7 @@ export async function generateParts(markdown, { front = "표지목차", org, dat
       const got = chapterPages(L, titles);
       if (got.pages) {
         // 번호를 넣은 문서를 다시 열어, 쪽이 하나도 밀리지 않았고 목차에 적힌 글자까지 맞는지 본다
-        const r2 = await build(src, { front: { ...f, pages: got.pages } });
+        const r2 = await build(src, { front: { ...f, pages: got.pages }, photos });
         const L2 = await readLayout(await measure(r2.buffer));
         const again = chapterPages(L2, titles);
         const same = again.pages && again.pages.join() === got.pages.join() && L2.total === L.total && readToc(L2).rows.map((x) => x.page).join() === got.pages.join();
@@ -236,14 +248,14 @@ export async function generateParts(markdown, { front = "표지목차", org, dat
 }
 
 /** 한 장 보고서 → { buffer, warnings, pages }. 실제 한글로 쪽수를 재며 한 쪽에 들어가는 가장 여유 있는 간격을 고른다. pages: null이면 못 잼 */
-export async function generateOnePage(markdown, { org, date, sourcePath, count = countPages, measure = count === countPages ? measureInHangul : null } = {}) {
-  const { ev, notes: proof } = await takeEvidence(markdown), md = ev.md;
+export async function generateOnePage(markdown, { org, date, sourcePath, count = countPages, measure = count === countPages ? measureInHangul : null, photos: load, files } = {}) {
+  const { ev, notes: proof, photos } = await takeEvidence(markdown, load, files), md = ev.md;
   const stray = sourcePath ? strayNumbers(md, await readReport(sourcePath)) : [];
   const check = stray.length ? [`원본에 없는 숫자: ${stray.slice(0, 12).join(", ")}. 잘못 옮겼는지 원본과 맞춰 볼 것(합계처럼 새로 계산한 값이면 그대로 둠)`] : [];
   // 붙임은 새 쪽에서 시작하므로, 전체가 1+붙임 수 쪽이면 본문도 붙임도 저마다 한 쪽이다
   const goal = 1 + parseMd(md).filter((b) => b.t === "attach").length;
   if (goal > 3) throw new Error("한 장 보고서의 붙임은 2개까지입니다. 더 필요하면 generate_jbe_parts_report를 쓰세요");
-  const make = (tight) => build(md, { onePage: { tight, org, date } });
+  const make = (tight) => build(md, { onePage: { tight, org, date }, photos });
   const finish = (r, pages, more = []) => ({ buffer: r.buffer, pages, warnings: [...r.warnings, ...check, ...more, ...lintMarkdown(md), ...(ev.tagged ? proof : [])] });
   const tries = [];
   for (let k = 0; k < TIGHT.length; k++) tries.push(await make(k));

@@ -19,15 +19,21 @@ export async function readLayout({ total, places, saved }) {
   const mg = (sec.match(/<hp:pagePr\b[\s\S]*?<\/hp:pagePr>/) || [""])[0];
   const m = (k) => +((mg.match(new RegExp(`<hp:margin\\b[^>]*\\b${k}="(\\d+)"`)) || [])[1] || 0);
   const body = n(/<hp:pagePr\b[^>]*\bheight="(\d+)"/) - m("top") - m("bottom") - m("header") - m("footer");
-  let page = 1, y = -1;
+  let page = 1, y = -1, end = 0;
   const paras = splitTopParas(sec).map((p, i) => {
     const table = /<hp:tbl\b/.test(p.xml);
     const segs = segsOf(p.xml.replace(/<hp:tbl\b[\s\S]*<\/hp:tbl>/g, ""));
     const out = { xml: p.xml, text: textOf(p.xml), table, segs, first: null, last: null, ...(places[i] || { page: null, print: null }) };
     for (const s of segs) {
       if (s.y <= y) page++;
-      y = s.y; s.page = page;
+      y = s.y; s.page = page; end = s.y + s.h;
       out.first ??= page; out.last = page;
+    }
+    // 사진이 든 표에는 한글이 줄 위치를 저장하지 않는다. 그 표만 한글이 알려 준 쪽을 따라가고(first는 비워 둠), 뒤 문단들은 다시 두 방법으로 맞춰 본다
+    if (table && !segs.length && /<hp:pic\b/.test(p.xml) && out.page >= page) {
+      y = out.page > page ? 0 : end; page = out.page;
+      const h = +((p.xml.match(/<hp:sz width="\d+" widthRelTo="\w+" height="(\d+)"/) || [])[1] || 0);
+      segs.push({ pos: 0, y, h, page }); end = y + h;
     }
     return out;
   });
