@@ -25,7 +25,10 @@ export const PARTS_GUIDE = `깔끔 보고서 — 실제 공문서에서 뽑은 �
 - 내용 항목, 하위는 공백 2칸씩 더 들여 "  - ", "    - "
 ※ 참고·출처 한 줄
 | 표 | GFM 파이프 표. 합계 행은 "계" |
-## 붙임 1. 제목 (맨 뒤. 제목만 두지 말고 서식이면 빈칸 표, 자료면 표와 요약을 채움)
+## 붙임 1. 제목 (맨 뒤. 새 쪽에서 시작하니 한 쪽을 채울 만큼 씀)
+  - 서식(신청서·기록 카드·점검표): "#### 작성 방법" 2~3줄 → 빈칸 표 → "#### 확인" 아래 확인·서명 표(예: 작성일 | 작성자 | 확인자, 빈 줄 하나)
+  - 자료(시간표·명단·안내): 표 → "#### 운영 방법"이나 "#### 준비물" 4~6줄
+  - 적는 칸의 너비와 줄 높이는 도구가 쪽에 맞춰 늘리니 빈 줄을 일부러 더하지 않음. 채울 내용이 적으면 붙임으로 두지 말고 본문 표로 넣음
 
 [부품 상자] ":::이름"으로 열고 ":::" 한 줄로 닫는다. 내용에 맞을 때만 골라 쓴다.
 
@@ -265,13 +268,13 @@ async function takeEvidence(markdown, load = loadPhotos, files = true) {
 
 /** 마크다운 → { buffer, warnings, tocPages, evidence }. front: 표지목차|표지|목차|없음. logo: 표지의 교육청 로고·표어.
  *  목차 쪽 번호는 한글로 두 번 확인해 모두 맞을 때만 넣는다. 틀린 번호보다 빈칸이 낫다 */
-export async function generateParts(markdown, { front = "표지목차", org, date, logo = true, evidence = false, sourcePath, measure = measureInHangul, photos: load, files } = {}) {
+export async function generateParts(markdown, { front = "표지목차", org, date, logo = true, evidence = false, sourcePath, measure = measureInHangul, photos: load, files, fill = true } = {}) {
   const f = { org, date, logo };
   if (front.includes("표지")) f.cover = dec(PRESET_FRONT.cover);
   if (front.includes("목차")) f.toc = dec(PRESET_FRONT.toc);
   const { ev, notes, photos } = await takeEvidence(markdown, load, files), src = ev.md;
   const stray = sourcePath ? strayNumbers(src, await readReport(sourcePath)) : [];
-  let r = await build(src, { front: f, photos }), L = null, tocPages = null, why = "";
+  let r = await build(src, { front: f, photos, fill }), L = null, tocPages = null, why = "";
   try {
     L = await readLayout(await measure(r.buffer));
     if (f.toc) {
@@ -279,7 +282,7 @@ export async function generateParts(markdown, { front = "표지목차", org, dat
       const got = chapterPages(L, titles);
       if (got.pages) {
         // 번호를 넣은 문서를 다시 열어, 쪽이 하나도 밀리지 않았고 목차에 적힌 글자까지 맞는지 본다
-        const r2 = await build(src, { front: { ...f, pages: got.pages }, photos });
+        const r2 = await build(src, { front: { ...f, pages: got.pages }, photos, fill });
         const L2 = await readLayout(await measure(r2.buffer));
         const again = chapterPages(L2, titles);
         const same = again.pages && again.pages.join() === got.pages.join() && L2.total === L.total && readToc(L2).rows.map((x) => x.page).join() === got.pages.join();

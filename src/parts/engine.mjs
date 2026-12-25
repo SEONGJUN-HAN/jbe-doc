@@ -1363,6 +1363,56 @@ export function buildSection(sec, header, blocks, opts = {}) {
   let chapterNo = 0, subNo = 0, attachNo = 0, firstInChapter = true, lastDepth = 0;
   // 제목 문단(장·소제목·큰 항목·붙임)은 사이의 빈 줄까지 묶어 다음 내용과 같은 쪽에 둔다
   let hold = -1, prev = null;
+  // 붙임 쪽 채우기: 붙임 하나가 한 쪽에 들어가고 자리가 남으면 표의 줄을 높인다. 손으로 적는 칸이 있는 표는 많이, 읽기만 하는 표는 조금만.
+  // 높이는 어림이라 본문 높이의 90%까지만 쓴다. 한 쪽을 넘을 것 같은 붙임은 건드리지 않는다
+  const attaches = [];
+  const paraH = (p, w) => {
+    const pp = (p.match(/paraPrIDRef="(\d+)"/) || [, "0"])[1], def = H._get("paraPr", pp) || "", v = (k, d) => +((def.match(new RegExp(`<hc:${k} value="(-?\\d+)"`)) || [])[1] ?? d);
+    const ls = def.match(/<hh:lineSpacing type="(\w+)" value="(\d+)"/) || [, "PERCENT", 160];
+    const h = Math.max(...[...p.matchAll(/<hp:run charPrIDRef="(\d+)"/g)].map((m) => H.height(m[1])), 100);
+    const lines = Math.max(1, Math.ceil((paraWidth(p).width * 1.05) / Math.max(3000, w - H.left(pp))));
+    return lines * (ls[1] === "PERCENT" ? (h * +ls[2]) / 100 : Math.max(h, +ls[2])) + v("prev", 0) + v("next", 0);
+  };
+  const leafs = (x) => x.match(/<hp:p\b[^>]*>(?:(?!<hp:p\b)[\s\S])*?<\/hp:p>/g) || [];
+  const rowsOf = (x) => (x.match(/<hp:tr>[\s\S]*?<\/hp:tr>/g) || []).map((tr) => {
+    let h = 0;
+    for (const tc of tr.match(/<hp:tc\b[\s\S]*?<\/hp:tc>/g) || []) {
+      if (/rowSpan="(?:[2-9]|\d\d)"/.test(tc)) continue;
+      const cw = +((tc.match(/<hp:cellSz width="(\d+)"/) || [])[1] || 0), ch = +((tc.match(/<hp:cellSz width="\d+" height="(\d+)"/) || [])[1] || 0);
+      const mg = (tc.match(/<hp:cellMargin left="(\d+)" right="(\d+)" top="(\d+)" bottom="(\d+)"/) || [0, 510, 510, 141, 141]).map(Number);
+      h = Math.max(h, ch, leafs(tc).reduce((a, p) => a + paraH(p, cw - mg[1] - mg[2]), 0) + mg[3] + mg[4]);
+    }
+    return h;
+  });
+  const tallIn = (x) => (/<hp:tbl\b/.test(x) ? Math.max(rowsOf(x).reduce((a, b) => a + b, 0), /<hp:tbl\b[\s\S]*?<hp:sz width="\d+" widthRelTo="\w+" height="(\d+)"/.test(x) ? +RegExp.$1 : 0) + 900 : paraH(x, attW));
+  const pgm = (k) => +((sec.match(new RegExp(`<hp:margin\\b[^>]*\\b${k}="(\\d+)"`)) || [])[1] || 0);
+  const pgs = sec.match(/<hp:pagePr\b[^>]*\bwidth="(\d+)" height="(\d+)"/) || [0, 59528, 84186];
+  const attW = +pgs[1] - pgm("left") - pgm("right"), attH = +pgs[2] - pgm("top") - pgm("bottom") - pgm("header") - pgm("footer");
+  const fillAttach = (at) => {
+    const idx = out.map((_, i) => i).slice(at.from), used = idx.reduce((a, i) => a + tallIn(out[i]), 0), goal = attH * 0.9;
+    let now = used;
+    if (used < goal && at.tables.length) {
+      const jobs = at.tables.map((t) => {
+        const hs = rowsOf(out[t.i]), two = t.rows[0].length === 2;
+        // 줄마다 어디까지 높일지: 빈칸이 있는 줄은 2.4배, 길게 적는 항목은 4배, 읽는 줄은 1.45배, 머리 줄은 1.2배까지
+        const caps = hs.map((h, r) => {
+          const row = t.rows[r] || [], write = r > 0 && row.some((c, k) => k > 0 && !(c || "").trim());
+          const essay = write && two && !/[가까?]\s*$/.test(row[0]) && /의견|내용|소감|느낀|까닭|이유|장면|생각|질문|건의|사유|계획|궁금|알게|새롭/.test(row[0]);
+          return h * (r === 0 ? 1.2 : essay ? 4 : write ? 2.4 : 1.45);
+        });
+        return { t, hs, caps };
+      });
+      const room = jobs.reduce((a, j) => a + j.caps.reduce((b, c, r) => b + c - j.hs[r], 0), 0), k = Math.min(1, (goal - used) / Math.max(1, room));
+      for (const { t, hs, caps } of jobs) {
+        let r = -1; const nh = hs.map((h, i) => Math.round(h + (caps[i] - h) * k));
+        out[t.i] = out[t.i].replace(/<hp:tr>[\s\S]*?<\/hp:tr>/g, (tr) => { r++; return tr.replace(/(<hp:cellSz width="\d+" height=")\d+/g, `$1${nh[r]}`); })
+          .replace(/(<hp:tbl\b[\s\S]*?<hp:sz width="\d+" widthRelTo="\w+" height=")\d+/, `$1${nh.reduce((a, b) => a + b, 0)}`);
+      }
+      now = used + room * k;
+    }
+    // 사진 상자 등은 어림이 맞지 않으니 표나 글만 있는 붙임만 알린다
+    if (now < attH * 0.6 && !at.box) warnings.push(`붙임 ${at.no} '${at.text}'이 한 쪽의 ${Math.round((now / attH) * 100)}%만 참. 서식이면 위에 작성 방법, 아래에 확인·서명 칸을, 자료면 표 아래에 운영 방법·준비물 4∼6줄을 더할 것. 더할 내용이 없으면 본문 표로 옮길 것`);
+  };
   const settle = (next) => {
     if (!prev) return;
     if (hold >= 0) for (let k = hold; k < out.length - 1; k++) out[k] = out[k].replace(/^(<hp:p\b[^>]*?paraPrIDRef=")(\d+)/, (_, a, pp) => a + H.keepNext(pp));
@@ -1372,6 +1422,7 @@ export function buildSection(sec, header, blocks, opts = {}) {
   for (const b of blocks) {
     if (b.t === "title" || b.t === "summary") continue;
     settle(b); prev = b;
+    if ((b.t === "attach" || b.t === "chapter") && attaches.length && !attaches.at(-1).done) { fillAttach(attaches.at(-1)); attaches.at(-1).done = true; }
     if (b.t === "chapter") {
       if (chapterNo > 0 || out.length) out.push(spacer());
       chapterNo++;
@@ -1390,9 +1441,11 @@ export function buildSection(sec, header, blocks, opts = {}) {
         const lab = (boxCells(x).find((c) => /^\s*붙\s*임/.test(c.text)) || { text: "붙임" }).text.trim();
         x = fillLabelBox(x, /^\s*붙\s*임/, lab.replace(/\s*\d*$/, "") + (/\s$/.test(lab) || /\s/.test(lab) ? " " : "") + no, b.text);
       }
+      if (!opts.onePage && opts.fill !== false) attaches.push({ from: out.length, no, text: b.text.replace(/\*\*/g, ""), tables: [], box: false });
       out.push(x); firstInChapter = true; subNo = 0; counters.length = 0; continue;
     }
     if (b.t === "box") {
+      if (attaches.length) attaches.at(-1).box = true;
       if (!blockXml({ 사진: "체계도", 절차: "절차3", 결론: "체계도", 피라미드: "체계도", 비전: "체계도", 과제: "체계도", 개요: "참고" }[b.kind] || b.kind)) { warnings.push(`'${b.kind}' 부품이 없어 일반 항목으로 넣음`); for (const l of b.lines) out.push(itemXml(levelOf(0), "", l.replace(/\|/g, " / "), { noSym: true })); continue; }
       if (!firstInChapter) out.push(spacer());
       out.push(BOX[b.kind] ? BOX[b.kind](b) : boxBlock(b.kind, b.lines, b.label));
@@ -1424,11 +1477,13 @@ export function buildSection(sec, header, blocks, opts = {}) {
     }
     if (b.t === "table") {
       if (A.tableIdx < 0 && !hasPart("표")) { warnings.push("견본에 쓸 만한 표가 없어 표를 건너뜀"); continue; }
+      if (attaches.length) attaches.at(-1).tables.push({ i: out.length, rows: b.rows });
       out.push(buildTable(roleXml("표", A.tableIdx), b.rows, H));
       firstInChapter = false; continue;
     }
   }
   settle(null);
+  if (attaches.length && !attaches.at(-1).done) fillAttach(attaches.at(-1));
   // 3) 앞 쪽 — 표지·목차 (서식도우미 양식). 다른 문서의 문단을 들여오며 구역 설정만 빼고 쪽 번호 감추기는 둔다
   if (hasFront) {
     const front = [];
@@ -1554,6 +1609,20 @@ function buildTable(px, rows, H) {
   const min = w.map((x, c) => Math.max(...rows.map((r) => { const t = (r[c] || "").replace(/\*\*/g, ""); return x <= 16 ? cellW(t) : Math.max(...t.split(/\s+/).map(cellW)); })));
   const lack = widths.reduce((a, x, c) => a + Math.max(0, min[c] - x), 0), spare = widths.reduce((a, x, c) => a + Math.max(0, x - min[c]), 0);
   if (lack > 0 && spare >= lack) widths = widths.map((x, c) => (x < min[c] ? min[c] : Math.round(x - ((x - min[c]) * lack) / spare)));
+  // 손으로 적는 빈 열: 글이 있는 열은 글이 한 줄에 들어갈 만큼만 쓰고 나머지를 빈 열이 나눠 갖는다('비고'·'의견'처럼 길게 적는 칸은 더 넓게)
+  const blank = w.map((_, c) => nR > 1 && rows.slice(1).every((r) => !(r[c] || "").trim()));
+  if (blank.some(Boolean) && !blank.every(Boolean)) {
+    const full = (c) => Math.max(...rows.map((r) => cellW((r[c] || "").replace(/\*\*/g, "")))) * 1.05, short = (c) => Math.max(5200, cellW(rows[0][c] || ""));
+    const long = (c) => /비고|의견|내용|사유|결과|사항|기록|작성|답|소감|서명/.test(rows[0][c] || ""), nB = blank.filter(Boolean).length;
+    const floorB = w.reduce((a, _, c) => a + (blank[c] ? short(c) : 0), 0);
+    const cap = Math.max(totalW - floorB, 0) && Math.min(totalW - floorB, totalW * (nB > 1 || blank.length > 3 ? 0.7 : 0.6));
+    const want = w.map((_, c) => (blank[c] ? 0 : full(c))), sumW = want.reduce((a, b) => a + b, 0), k = Math.min(1, cap / sumW);
+    const least = w.reduce((a, _, c) => a + (blank[c] ? 0 : Math.min(want[c], min[c])), 0);
+    if (least <= cap) {
+      const left = totalW - sumW * k, part = w.map((_, c) => (blank[c] ? (long(c) ? 3 : 1) : 0)), sp = part.reduce((a, b) => a + b, 0), extra = left - floorB;
+      widths = w.map((_, c) => Math.round(blank[c] ? short(c) + (extra * part[c]) / sp : want[c] * k));
+    }
+  }
   widths[nC - 1] += totalW - widths.reduce((a, b) => a + b, 0);
   let totalH = 0;
   const trXml = rows.map((cells, r) => {
