@@ -563,6 +563,37 @@ function setCellLines(c, lines) {
 }
 
 // ───────────── 생성 ─────────────
+// 휴먼명조의 반각 글자(공백~물결표) 폭, 1000이 전각. 줄이 어디서 나뉘는지 한글 없이 셈하는 데 쓴다(한글과 204줄 가운데 198줄이 같았음)
+const HM_ASCII = [500,203,500,656,504,750,770,289,312,312,500,500,270,500,270,312,500,500,500,500,500,500,500,500,500,500,270,270,500,500,500,430,777,660,602,641,680,625,582,703,680,258,395,645,578,781,691,715,574,688,652,496,625,676,664,934,711,672,598,320,312,320,363,500,324,508,543,484,508,523,391,516,555,250,266,523,250,797,551,512,539,539,402,410,340,539,539,723,488,512,453,293,203,293,500];
+const glyph = (ch) => { const c = ch.charCodeAt(0); return c >= 32 && c < 127 ? HM_ASCII[c - 32] / 1000 : 1; };
+const OPENERS = "([{<‘“「『〈《【", CLOSERS = ")]}>.,!?:;%’”」』〉》】·";
+// 줄 나누기: chars = [{ ch, w }], first·rest = 첫 줄과 다음 줄들의 폭 → { starts(줄마다 첫 글자 자리), left(마지막 줄에 남는 폭) }
+// 영문·숫자 낱말은 통째로, 한글은 글자마다 나눈다(byWord면 낱말마다). 닫는 부호는 줄 첫머리에, 여는 괄호는 줄 끝에 오지 않는다. 줄 끝 공백은 폭에 넣지 않는다
+export function breakLines(chars, first, rest, byWord = false) {
+  const units = [];
+  for (let i = 0; i < chars.length;) {
+    let j = i + 1;
+    const sp = (k) => chars[k].ch === " ", asc = (k) => chars[k].ch.charCodeAt(0) < 128 && !sp(k);
+    if (!sp(i)) {
+      if (byWord) while (j < chars.length && !sp(j)) j++;
+      else {
+        for (;;) {
+          if (j >= chars.length || sp(j)) break;
+          if (OPENERS.includes(chars[j - 1].ch) || CLOSERS.includes(chars[j].ch) || (asc(j - 1) && asc(j))) j++; else break;
+        }
+      }
+    }
+    units.push([i, j, chars.slice(i, j).reduce((a, c) => a + c.w, 0), sp(i)]);
+    i = j;
+  }
+  const starts = [0]; let x = 0, room = first;
+  for (const [i, , w, space] of units) {
+    if (!space && x + w > room && i > starts.at(-1)) { starts.push(i); x = 0; room = rest; }
+    x += w;
+  }
+  return { starts, left: room - x };
+}
+
 export function buildSection(sec, header, blocks, opts = {}) {
   const A = analyzeSection(sec, header);
   const H = header;
@@ -624,7 +655,30 @@ export function buildSection(sec, header, blocks, opts = {}) {
     const symRun = `<hp:run charPrIDRef="${lv.symCp}"><hp:t>${preX}</hp:t></hp:run>`;
     // 공백으로 들인 견본: 내어쓰기 = -(앞머리 폭). 탭으로 들인 견본은 견본 문단 모양 그대로
     const pp = /\t/.test(pre) || opts.keepIndent ? lv.pp : H.withIntent(lv.pp, -Math.round(wOf(pre, lv.symCp)));
-    return `<hp:p id="2147483648" paraPrIDRef="${pp}" styleIDRef="${lv.st || 0}" pageBreak="0" columnBreak="0" merged="0">${symRun}${runsXml(inl(text), lv.bodyCp)}</hp:p>`;
+    return tuckTail(`<hp:p id="2147483648" paraPrIDRef="${pp}" styleIDRef="${lv.st || 0}" pageBreak="0" columnBreak="0" merged="0">${symRun}${runsXml(inl(text), lv.bodyCp)}</hp:p>`);
+  };
+  // 마지막 줄에 한두 글자만 남는 문단은 자간을 조금(-7까지) 줄여 앞줄로 당긴다(한글의 '자간 줄이기'와 같은 방식). 글머리는 그대로 두어 내어쓰기가 맞는다
+  const TUCK_MAX = 7;
+  const tuckTail = (p) => {
+    if (opts.tuck === false || !bodyW || /<hp:(tab|ctrl|lineBreak)\b/.test(p)) return p;
+    const pp = (p.match(/paraPrIDRef="(\d+)"/) || [, "0"])[1], def = H._get("paraPr", pp) || "";
+    const runs = [...p.matchAll(/<hp:run charPrIDRef="(\d+)"><hp:t>([\s\S]*?)<\/hp:t><\/hp:run>/g)].map((m) => ({ m: H.metrics(m[1]), t: m[2].replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&amp;/g, "&") }));
+    if (runs.length < 2) return p;
+    const wide = bodyW - H.left(pp), it = H.intent(pp), byWord = /breakNonLatinWord="BREAK_WORD"/.test(def);
+    const lay = (ds) => {
+      const cs = runs.flatMap(({ m, t }, i) => [...t].map((ch) => ({ ch, w: glyph(ch) * m.h * (m.r / 100) * (1 + (m.sp + (i ? ds : 0)) / 100) })));
+      return { ...breakLines(cs, wide - Math.max(0, it), wide + Math.min(0, it), byWord), cs };
+    };
+    const L0 = lay(0), n = L0.starts.length;
+    if (n < 2) return p;
+    const tail = L0.cs.slice(L0.starts[n - 1]).map((c) => c.ch).join("").trim();
+    // 어림이 아슬아슬하면(당긴 뒤 남는 폭이 글자의 1/7 안쪽) 한 단계 더 줄인다
+    if (tail.replace(/[.,)\]]/g, "").length > 2) return p;
+    for (let ds = -1; ds >= -TUCK_MAX; ds--) {
+      const L = lay(ds);
+      if (L.starts.length < n && L.left > runs[1].m.h / 7) { let k = 0; return p.replace(/(<hp:run charPrIDRef=")(\d+)"/g, (a, b, cp) => (k++ ? `${b}${H.squeeze(cp, ds, 0)}"` : a)); }
+    }
+    return p;
   };
   // 부품(참고·절차 상자): 다른 HWPX에서 가져오며, 그 파일의 글자·문단·테두리 모양을 이 문서 header로 옮긴다
   const imported = {};

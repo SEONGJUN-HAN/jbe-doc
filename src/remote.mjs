@@ -82,7 +82,7 @@ export function createRemote({ keys, publicUrl, workers = 2, keepMs = 3600e3, pe
   const text = (t) => ({ content: [{ type: "text", text: t }] });
 
   function tools(who) {
-    const s = new McpServer({ name: "jbe-doc", version: "0.13.0" }, { instructions: INSTRUCTIONS });
+    const s = new McpServer({ name: "jbe-doc", version: "0.14.0" }, { instructions: INSTRUCTIONS });
     const job = (kind, answer) => async (args) => {
       const t0 = Date.now();
       try { const r = await run(kind, args); log(`${who} ${kind} 만듦 ${Date.now() - t0}ms`); return text(answer(r, args)); }
