@@ -20,14 +20,16 @@ const EDITS = [
   [/출처표\(evidence_path\)로/, "출처표(evidence: true)로"],
   [/ 파일이 있으면 \{자료 가: 제목 @ .*$/m, ""],
   [/먼저 read_jbe_report로 지금 파일을 읽고.*$/m, "숫자는 원본에 있는 것만 옮긴다"],
-  [/\n\[가정통신문\][\s\S]*?(?=\n\[고친 파일)/, ""],   // 가정통신문·쪽지는 PC용에만 있다. 서버용에 넣을 때 이 줄을 지운다
+  [/^- 계획서가 있으면 read_jbe_report로 읽고 source_path에.*\n/m, "- 계획서를 받았으면 참가비·날짜·장소는 거기 있는 것만 옮긴다\n"],
+  // 서버는 사용자 PC의 클립보드에 담을 수 없고, 웹에서 복사하면 메신저에 색이 빠진다. 워드로 열어 복사하면 그대로 붙는다
+  [/^(\[메신저 쪽지·문자\]).*copy_jbe_note로.*$/m, "$1 보고서가 아니다. JB메신저(JBEdu Messenger+) 쪽지는 generate_jbe_note로 만든다. 받은 글과 링크, 붙이는 방법을 그대로 보인다"],
   [/\n\[고친 파일 이어받기\][\s\S]*$/, "\n[고치기] 사용자가 고쳐 달라고 하면 앞서 쓴 원고를 고쳐 다시 만든다. 사용자가 한글에서 손본 파일은 이어받을 수 없으니, 바꿀 곳을 글로 알려 준다\n"],
 ];
 export const missingEdits = EDITS.filter(([re]) => !re.test(PARTS_GUIDE)).map(([re]) => String(re));
-export const REMOTE_GUIDE = EDITS.reduce((s, [re, to]) => s.replace(re, () => to), PARTS_GUIDE);
+export const REMOTE_GUIDE = EDITS.reduce((s, [re, to]) => s.replace(re, (_, a) => to.replace("$1", () => a)), PARTS_GUIDE);
 
-const INSTRUCTIONS = "전북특별자치도교육청 관행에 맞춘 개조식 보고서와 시행 공문 본문을 한글 파일(HWPX)로 만들고 내려받는 링크를 준다. 공식 표준 서식은 아니다. " +
-  "먼저 list_jbe_parts로 작성법을 보고, 그대로 원고를 써서 generate_jbe_parts_report(표지·목차가 있는 보고서)·generate_jbe_onepage(한 쪽 보고서)·generate_jbe_letter(시행 공문 본문)를 부른다. " +
+const INSTRUCTIONS = "전북특별자치도교육청 관행에 맞춘 개조식 보고서·시행 공문 본문·가정통신문을 한글 파일(HWPX)로 만들고 내려받는 링크를 준다. 공식 표준 서식은 아니다. " +
+  "먼저 list_jbe_parts로 작성법을 보고, 그대로 원고를 써서 generate_jbe_parts_report(표지·목차가 있는 보고서)·generate_jbe_onepage(한 쪽 보고서)·generate_jbe_letter(시행 공문 본문)·generate_jbe_notice(가정통신문)를 부른다. 메신저 쪽지는 generate_jbe_note로 만들고, 학부모 문자는 도구 없이 글만 쓴다. " +
   "받은 링크는 글자 하나 바꾸지 말고 그대로 사용자에게 보인다. 자료에 없는 숫자·이름·사실은 지어내지 말고 ○○로 비운다. 주민등록번호·연락처·학생 이름 같은 개인정보와 비공개 내용은 원고에 넣지 않는다.";
 
 const sha = (s) => createHash("sha256").update(s).digest();
@@ -37,7 +39,7 @@ export function readKeys(text) {
   for (const k of keys) if (k.key.length < 32) throw new Error(`'${k.name}' 키가 짧습니다. 32자 이상으로 만드세요`);
   return keys.map((k) => ({ name: k.name, hash: sha(k.key) }));
 }
-const fileName = (md, tail = "") => ((md.match(/^#\s+(.+)$/m)?.[1] || "문서").replace(/\*\*|\{[^}]*\}/g, "").replace(/[\\/:*?"<>|\u0000-\u001f\u200e\u200f\u202a-\u202e]/g, " ").replace(/\s+/g, " ").trim().slice(0, 60).replace(/[. ]+$/, "") || "문서") + tail + ".hwpx";
+const fileName = (md, tail = "", ext = ".hwpx") => ((md.match(/^#\s+(.+)$/m)?.[1] || "문서").replace(/\*\*|\{[^}]*\}/g, "").replace(/[\\/:*?"<>|\u0000-\u001f\u200e\u200f\u202a-\u202e]/g, " ").replace(/\s+/g, " ").trim().slice(0, 60).replace(/[. ]+$/, "") || "문서") + tail + ext;
 
 export function createRemote({ keys, publicUrl, workers = 2, keepMs = 3600e3, perMinute = 30, timeoutMs = 60000, maxStore = 200 * 1024 * 1024, log = () => {} }) {
   const base = new URL(publicUrl), prefix = base.pathname.replace(/\/+$/, "");
@@ -80,7 +82,7 @@ export function createRemote({ keys, publicUrl, workers = 2, keepMs = 3600e3, pe
   const text = (t) => ({ content: [{ type: "text", text: t }] });
 
   function tools(who) {
-    const s = new McpServer({ name: "jbe-doc", version: "0.11.0" }, { instructions: INSTRUCTIONS });
+    const s = new McpServer({ name: "jbe-doc", version: "0.12.0" }, { instructions: INSTRUCTIONS });
     const job = (kind, answer) => async (args) => {
       const t0 = Date.now();
       try { const r = await run(kind, args); log(`${who} ${kind} 만듦 ${Date.now() - t0}ms`); return text(answer(r, args)); }
@@ -88,7 +90,7 @@ export function createRemote({ keys, publicUrl, workers = 2, keepMs = 3600e3, pe
     };
     // 전북AI는 도구 설명을 앞 160자쯤만 챗봇에 넘긴다. 꼭 지킬 말(먼저 볼 것, 링크 그대로)은 맨 앞에 둔다
     const markdown = z.string().max(MAX_MD), org = z.string().max(60).optional(), date = z.string().max(30).optional();
-    s.registerTool("list_jbe_parts", { title: "보고서·공문 작성법", description: "문서를 만들기 전에 대화마다 한 번 먼저 부른다. 보고서에 쓰는 부품 상자와 원고 작성법, 시행 공문 작성법을 보여준다.", inputSchema: {}, annotations: { readOnlyHint: true } }, async () => text(REMOTE_GUIDE));
+    s.registerTool("list_jbe_parts", { title: "보고서·공문 작성법", description: "문서를 만들기 전에 대화마다 한 번 먼저 부른다. 보고서에 쓰는 부품 상자와 원고 작성법, 시행 공문·가정통신문·메신저 쪽지 작성법을 보여준다.", inputSchema: {}, annotations: { readOnlyHint: true } }, async () => text(REMOTE_GUIDE));
     s.registerTool("generate_jbe_parts_report", {
       title: "깔끔 보고서 만들기", annotations: { destructiveHint: false, openWorldHint: false },
       description: "표지·목차가 있는 개조식 보고서·계획서를 한글 파일로 만들고 링크를 준다. 먼저 list_jbe_parts로 작성법을 보고 원고를 쓴다. 받은 링크는 그대로 보인다. 원고(마크다운)를 실제 공문서에서 뽑은 부품으로 조립한다. 형식이 틀리면 만들지 않고 고칠 줄을 알려 주니 고쳐서 다시 부른다.",
@@ -114,6 +116,18 @@ export function createRemote({ keys, publicUrl, workers = 2, keepMs = 3600e3, pe
       description: "시행 공문 본문을 글과 한글 파일 링크로 준다. 먼저 list_jbe_parts의 [딸린 문서]에서 작성법을 본다. 받은 링크는 그대로 보인다. 수신·제목·본문·붙임을 항목 기호(1. 가. 1))와 '끝.' 표시에 맞춰 쓴다. 기관명·결재·문서번호는 업무관리시스템이 붙이므로 넣지 않는다.",
       inputSchema: { markdown: markdown.describe("공문 원고(# 제목 / 수신: / - 항목 / 붙임: )") },
     }, job("letter", (r, a) => `제목: ${r.title}\n\n[붙여 넣을 본문]\n${r.text}\n\n` + link(keep(r.buffer, fileName(a.markdown, "(공문)")), fileName(a.markdown, "(공문)")) + after + tell(r.warnings)));
+    s.registerTool("generate_jbe_notice", {
+      title: "가정통신문 만들기", annotations: { destructiveHint: false, openWorldHint: false },
+      description: "학부모에게 보내는 가정통신문을 한글 파일로 만들고 링크를 준다. 먼저 list_jbe_parts의 [가정통신문]에서 작성법을 본다. 받은 링크는 그대로 보인다. 머리 상자·제목·안내 글·날짜·학교장과, 필요하면 자르는 선 아래 회신서(참가 동의·신청·의견 조사)를 넣는다. 한 쪽을 거의 채우도록 간격을 맞춘다. 문법이 보고서와 다르다.",
+      inputSchema: { markdown: markdown.describe("가정통신문 원고(# 제목 / 학교: / 담당: / 문장 / - 항목 / :::회신서 … :::)") },
+    }, job("notice", (r, a) => "만들었습니다.\n" + link(keep(r.buffer, fileName(a.markdown, "(가정통신문)")), fileName(a.markdown, "(가정통신문)")) + after +
+      (r.pages ? `\n쪽수는 어림으로 ${r.pages}쪽이다. 한글에서 열어 쪽수를 확인하도록 사용자에게 알릴 것.` : "") + tell(r.warnings)));
+    s.registerTool("generate_jbe_note", {
+      title: "메신저 쪽지 만들기", annotations: { destructiveHint: false, openWorldHint: false },
+      description: "JB메신저 쪽지를 글과 워드 파일 링크로 준다. 먼저 list_jbe_parts의 [메신저 쪽지·문자]에서 작성법을 본다. 받은 링크는 그대로 보인다. 파일에는 굵게·색이 들어 있어 워드로 열어 복사하면 쪽지 창에 색까지 붙는다. 쪽지를 보내지는 않는다.",
+      inputSchema: { text: z.string().max(5000).describe("쪽지 글. **굵게**, __밑줄__, {빨강:글}, {파랑:글}, {초록:글}, {회색:글}") },
+    }, job("note", (r) => { const name = fileName("# " + r.text.split("\n")[0], "(쪽지)", ".rtf"); return `[쪽지 글] 코드 블록에 담아 보일 것\n\`\`\`\n${r.text}\n\`\`\`\n\n${link(keep(r.buffer, name), name)}${after}` +
+      "\n붙이는 방법도 함께 알릴 것: 색까지 넣으려면 받은 파일을 워드로 열어 Ctrl+A, Ctrl+C 한 뒤 쪽지 창에 Ctrl+V. 한글로 열어 복사하면 모양이 깨진다. 색이 필요 없거나 워드가 없으면 위 글을 복사해 붙인다." + tell(r.warnings); }));
     return s;
   }
 
@@ -137,7 +151,7 @@ export function createRemote({ keys, publicUrl, workers = 2, keepMs = 3600e3, pe
         const f = files.get(m[1]);
         if (!/^(GET|HEAD)$/.test(req.method)) return reply(res, 405, { error: "GET만 됩니다" }, { allow: "GET, HEAD" });
         if (!f || f.until <= Date.now()) { res.writeHead(404, { "content-type": "text/plain; charset=utf-8", "cache-control": "no-store" }); return res.end("링크가 만료되었거나 없는 파일입니다. 대화창에서 다시 만들어 달라고 하세요."); }
-        res.writeHead(200, { "content-type": "application/hwp+zip", "content-length": f.data.length, "content-disposition": `attachment; filename="report.hwpx"; filename*=UTF-8''${encodeURIComponent(f.name).replace(/[()'*]/g, (c) => "%" + c.charCodeAt(0).toString(16))}`, "cache-control": "no-store", "x-content-type-options": "nosniff", "x-robots-tag": "noindex", "referrer-policy": "no-referrer" });
+        res.writeHead(200, { "content-type": f.name.endsWith(".rtf") ? "application/rtf" : "application/hwp+zip", "content-length": f.data.length, "content-disposition": `attachment; filename="report${f.name.endsWith(".rtf") ? ".rtf" : ".hwpx"}"; filename*=UTF-8''${encodeURIComponent(f.name).replace(/[()'*]/g, (c) => "%" + c.charCodeAt(0).toString(16))}`, "cache-control": "no-store", "x-content-type-options": "nosniff", "x-robots-tag": "noindex", "referrer-policy": "no-referrer" });
         return res.end(req.method === "HEAD" ? undefined : f.data);
       }
       if (path === "/health") return reply(res, 200, { ok: true });

@@ -47,6 +47,15 @@ if (hangul) {
   // 한 쪽에 들어가는 것 가운데 가장 넉넉한 단계를 고른다: 줄 간격이 단계대로인지
   const sp = async (b) => new Set([...(await (await JSZip.loadAsync(b)).file("Contents/header.xml").async("string")).matchAll(/lineSpacing type="PERCENT" value="(\d+)"/g)].map((m) => +m[1]));
   for (const k of [0, 5, STEPS.length - 1]) { const g = await generateNotice(sample, { count: async (bs) => bs.map((_, i) => (i < k ? 2 : 1)) }); ok(`${k}단계에서 들어가면 그 간격`, g.pages === 1 && (await sp(g.buffer)).has(STEPS[k][0])); }
+  ok("날짜로 시작하는 줄은 번호로 보지 않음", (() => { try { parseNotice(sample.replace("- 장소", "- 2027. 4. 5.(월)까지 접수\n- 4. 23.(금) 출발\n- 장소")); } catch { return false; } try { parseNotice(sample.replace("- 장소", "- 1. 장소")); return false; } catch { return true; } })());
+  // 한 부씩 세며 반씩 좁히는 방식(서버용)이 모든 단계를 다 본 것과 같은 문서를 고른다
+  const { renderHwpxToSvg } = await import("kordoc"), guess = async (b) => (await renderHwpxToSvg(b, { reflow: true })).pageCount;
+  const body = async (b) => (await JSZip.loadAsync(b)).file("Contents/section0.xml").async("string").then((x) => x.replace(/\b(?:id|instid|zOrder)="\d+"/g, ""));   // 만들 때마다 바뀌는 번호는 빼고 견준다
+  for (const more of [0, 4, 14]) {
+    const md = sample.replace("- 장소", Array.from({ length: more }, (_, i) => `- 준비 ${i + 1}: 도시락과 물을 챙겨 주시기 바랍니다\n`).join("") + "- 장소");
+    const all = await generateNotice(md, { count: async (bs) => Promise.all(bs.map(guess)) }), half = await generateNotice(md, { measure: null, countOne: guess });
+    ok(`반씩 좁혀도 같은 문서(${more}줄 더함, ${half.pages}쪽)`, all.pages === half.pages && all.apart === half.apart && await body(all.buffer) === await body(half.buffer));
+  }
   ok("단계는 갈수록 촘촘함", STEPS.every((x, i) => !i || x.every((v, j) => v <= STEPS[i - 1][j])), STEPS);
   const no = await generateNotice(sample, { count: async () => { throw new Error("한글 없음"); } });
   ok("한글이 없으면 확인 못 했다고 알림", no.pages === null && no.warnings.some((w) => /확인하지 못함/.test(w)));

@@ -31,7 +31,7 @@ export function parseLetter(md) {
     } else if ((m = line.match(/^(\s*)-\s+(.+)$/))) {
       const d = Math.floor(m[1].replace(/\t/g, "  ").length / 2), prev = body.filter((b) => b.text).at(-1);
       if (d >= MARK.length || d > (prev ? prev.d + 1 : 0)) errors.push(`${n}행: 들여쓰기가 한 단계보다 깊음(한 단계에 공백 2칸)`);
-      if (/^(?:\d+[.)]|[가-하][.)])\s/.test(m[2])) errors.push(`${n}행: 항목 기호(1. 가.)는 자동이니 쓰지 않음`);
+      if (/^(?:\d{1,2}[.)]\s+(?!\d)|[가-하][.)]\s)/.test(m[2])) errors.push(`${n}행: 항목 기호(1. 가.)는 자동이니 쓰지 않음`);
       body.push({ d, text: m[2].trim().replace(/\s+끝\.$/, "") });
     } else errors.push(`${n}행: '- 항목', '수신: ', '붙임: ', 표 가운데 하나로 적을 것`);
   }

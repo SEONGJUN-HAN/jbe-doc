@@ -24,12 +24,14 @@ const url = (t) => [...t.matchAll(/\]\((http[^)]+)\)/g)].map((m) => m[1]);
 const post = (root, body, head = {}) => fetch(root + "/mcp", { method: "POST", headers: { "content-type": "application/json", accept: "application/json, text/event-stream", ...head }, body });
 
 ok("작성법에서 PC용 안내를 모두 뺌", !missingEdits.length && !/read_jbe|edit_jbe|view_in|_path|절대 경로|[A-Z]:\\/.test(REMOTE_GUIDE) && /:::사진/.test(REMOTE_GUIDE) && /시행 공문/.test(REMOTE_GUIDE), missingEdits.join());
+const NOTE = REMOTE_GUIDE.match(/\[메신저 쪽지·문자\][\s\S]*?(?=\n\[고치기\])/)?.[0] || "", NOTICE = REMOTE_GUIDE.match(/\[가정통신문\][^\n]*\n([\s\S]*?)\n- 맨 위/)?.[1].replace(/^ {2}/gm, "") || "";
+ok("쪽지 작성법은 서버용 도구로", /generate_jbe_note로/.test(NOTE) && /\{빨강:/.test(NOTE) && !/Ctrl|클립보드/.test(NOTE) && !/copy_jbe|source_path/.test(REMOTE_GUIDE), NOTE);
 const throws = (f) => { try { f(); return false; } catch { return true; } };
 ok("키가 없거나 짧으면 열지 않음", throws(() => readKeys("")) && throws(() => readKeys("가:짧음")));
 
 const S = await open(), c = await connect(S.root);
 const names = (await c.listTools()).tools.map((t) => t.name).sort();
-ok("도구 4개", names.join() === "generate_jbe_letter,generate_jbe_onepage,generate_jbe_parts_report,list_jbe_parts", names.join());
+ok("도구 6개", names.join() === "generate_jbe_letter,generate_jbe_note,generate_jbe_notice,generate_jbe_onepage,generate_jbe_parts_report,list_jbe_parts", names.join());
 ok("주소 끝의 키로도 접속", (await fetch(S.root + "/mcp?key=" + KEY, { method: "POST", headers: { "content-type": "application/json", accept: "application/json, text/event-stream" }, body: '{"jsonrpc":"2.0","id":1,"method":"tools/list"}' })).status === 200);
 ok("도구 설명 앞 160자에 작성법과 링크 안내", (await c.listTools()).tools.every((t) => t.name === "list_jbe_parts" ? /먼저 부른다/.test(t.description.slice(0, 160)) : /list_jbe_parts/.test(t.description.slice(0, 150)) && /링크는 그대로/.test(t.description.slice(0, 150))));
 for (const [n, h] of [["키 없음", {}], ["틀린 키", { authorization: "Bearer " + "x".repeat(36) }]]) ok(`${n} 거절`, (await post(S.root, '{"jsonrpc":"2.0","id":1,"method":"tools/list"}', h)).status === 401);
@@ -44,6 +46,13 @@ for (const [n, x, f] of [["깔끔 보고서", a, "깔끔.hwpx"], ["한 장 보�
   const { r, buf } = await get(x.text, f);
   ok(`${n} 만들고 내려받음`, r.status === 200 && !(await validateHwpx(buf)).length && /attachment/.test(r.headers.get("content-disposition")) && /%/.test(r.headers.get("content-disposition")));
 }
+const N1 = await call(c, "generate_jbe_notice", { markdown: NOTICE }), long = NOTICE.replace("- 장소", Array.from({ length: 14 }, (_, i) => `- 준비 ${i + 1}: 도시락과 물을 챙겨 주시기 바랍니다`).join("\n") + "\n- 장소"), N2 = await call(c, "generate_jbe_notice", { markdown: long });
+for (const [n, x, f, p] of [["가정통신문", N1, "통신문.hwpx", 1], ["긴 가정통신문은 회신서를 둘째 쪽에", N2, "통신문2.hwpx", 2]]) ok(n, !x.bad && !(await validateHwpx((await get(x.text, f)).buf)).length && x.text.includes(`어림으로 ${p}쪽`) && !/한글에서 \d쪽|generate_|서버에/.test(x.text), x.text);
+const noteMd = NOTE.match(/\n([\s\S]*?)\n- 강조 표시/)[1].replace(/^ {2}/gm, ""), M = await call(c, "generate_jbe_note", { text: noteMd });
+if (!M.bad) { const { r, buf } = await get(M.text, "쪽지.rtf"); ok("쪽지는 글과 워드 파일로", /^\{\\rtf1/.test(buf.toString()) && /\\red192/.test(buf.toString()) && r.headers.get("content-type") === "application/rtf" && /report\.rtf/.test(r.headers.get("content-disposition")) && /```\n\[4\. 12\./.test(M.text) && !/\{빨강|\*\*/.test(M.text) && !/확인할 점/.test(M.text), M.text); } else ok("쪽지는 글과 워드 파일로", false, M.text);
+ok("쪽지 형식이 틀리면 알려 줌", (await call(c, "generate_jbe_note", { text: "{빨강:가" })).bad);
+const rrn = await call(c, "generate_jbe_notice", { markdown: NOTICE.replace("큰칸: 학교에 알릴 내용", "칸: 주민등록번호") });
+ok("주민등록번호 칸은 거절", rrn.bad && /주민등록번호/.test(rrn.text), rrn.text);
 ok("출처표 링크도 줌", url(a.text).length === 2 && /출처표/.test(a.text));
 ok("목차 쪽 번호를 비웠다고 알림", /쪽 번호는 비어 있다/.test(a.text) && !/view_in_hangul|서버에 한글이 없음/.test(a.text), a.text);
 ok("한 장 보고서 쪽수를 어림이라고 알림", /어림으로 1쪽/.test(b.text), b.text);

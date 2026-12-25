@@ -58,7 +58,7 @@ export function parseNotice(md) {
       const d = Math.floor(m[1].replace(/\t/g, "  ").length / 2), prev = body.at(-1);
       const last = body.slice(body.findLastIndex((b) => b.k === "head") + 1).filter((b) => b.k === "item").at(-1);
       if (d > 2 || d > (last ? last.d + 1 : 0)) errors.push(`${n}행: 들여쓰기가 한 단계보다 깊음(한 단계에 공백 2칸, 세 단계까지)`);
-      if (/^(?:\d+[.)]|[가-하][.)])\s/.test(m[2])) errors.push(`${n}행: 항목 기호(1. 가.)는 자동이니 쓰지 않음`);
+      if (/^(?:\d{1,2}[.)]\s+(?!\d)|[가-하][.)]\s)/.test(m[2])) errors.push(`${n}행: 항목 기호(1. 가.)는 자동이니 쓰지 않음`);
       body.push({ k: "item", d, text: m[2].trim(), fresh: prev?.k === "text" });
     } else body.push({ k: "text", text: t });
   }
@@ -262,7 +262,7 @@ export const pageFill = (L) => Array.from({ length: L.total }, (_, i) => Math.ma
 
 /** 원고 → { buffer, title, pages, apart, warnings }. 한 쪽을 넘지 않으면서 가장 넉넉한 간격을 한글로 재어 고른다.
  *  회신서까지 한 쪽에 들어가면 자르는 선으로, 안 들어가면 회신서를 다음 쪽에 두고 두 쪽을 저마다 채운다 */
-export async function generateNotice(markdown, { sourcePath, count = countPages, measure = count === countPages ? measureInHangul : null } = {}) {
+export async function generateNotice(markdown, { sourcePath, count = countPages, countOne, measure = count === countPages ? measureInHangul : null } = {}) {
   const N = parseNotice(markdown), warnings = N.warnings, last = STEPS.length - 1, loose = STEPS.findIndex((x) => x[0] === TIGHT[0][0]);
   if (sourcePath) {
     const own = [N.title, ...N.body.map((b) => (b.rows ? b.rows.flat().join(" ") : b.text))].join("\n"), stray = strayNumbers(own, await readReport(sourcePath));
@@ -270,6 +270,14 @@ export async function generateNotice(markdown, { sourcePath, count = countPages,
   }
   // 한 쪽에 들어가는 가장 넉넉한 단계. 없으면 -1과 가장 촘촘할 때의 쪽수
   const best = async (opts) => {
+    // 한 부씩 바로 셀 수 있으면(서버용) 반씩 좁혀 간다: 18단계를 다 만들지 않아도 된다. 단계가 촘촘할수록 쪽수는 늘지 않는다
+    if (countOne) {
+      const at = async (step) => { const buffer = await draw(N, { step, ...opts }); return { step, buffer, pages: await countOne(buffer) }; };
+      let lo = 0, hi = last, hit = await at(last);
+      if (hit.pages > 1) return { k: -1, pages: hit.pages, buffer: hit.buffer };
+      while (lo < hi) { const m = (lo + hi) >> 1, x = await at(m); if (x.pages <= 1) { hi = m; hit = x; } else lo = m + 1; }
+      return { k: hit.step, pages: 1, buffer: hit.buffer };
+    }
     const made = [];
     for (let step = 0; step <= last; step++) made.push(await draw(N, { step, ...opts }));
     const n = await count(made, { goal: 1, timeoutMs: 90000 });
@@ -290,6 +298,7 @@ export async function generateNotice(markdown, { sourcePath, count = countPages,
     r = { buffer: await draw(N, { step: loose + 1, apart: false }), pages: null, apart: false };
     warnings.push(`쪽수를 확인하지 못함(${e.message}). 한글에서 열어 확인할 것`);
   }
+  if (countOne && r.k === 0) warnings.push("가장 넓은 간격으로도 한 쪽에 들어감. 아래가 빌 수 있으니 준비물·유의 사항처럼 학부모가 궁금해할 내용을 더할지 볼 것");
   if (measure && r.pages) try {
     const L = await readLayout(await measure(r.buffer));
     if (r.pages !== L.total) { warnings.push(`한글에서 ${L.total}쪽으로 나옴. 모양을 확인할 것`); r.pages = L.total; }
