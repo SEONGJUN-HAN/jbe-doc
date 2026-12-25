@@ -20,6 +20,7 @@ const EDITS = [
   [/출처표\(evidence_path\)로/, "출처표(evidence: true)로"],
   [/ 파일이 있으면 \{자료 가: 제목 @ .*$/m, ""],
   [/먼저 read_jbe_report로 지금 파일을 읽고.*$/m, "숫자는 원본에 있는 것만 옮긴다"],
+  [/\n\[가정통신문\][\s\S]*?(?=\n\[고친 파일)/, ""],   // 가정통신문·쪽지는 PC용에만 있다. 서버용에 넣을 때 이 줄을 지운다
   [/\n\[고친 파일 이어받기\][\s\S]*$/, "\n[고치기] 사용자가 고쳐 달라고 하면 앞서 쓴 원고를 고쳐 다시 만든다. 사용자가 한글에서 손본 파일은 이어받을 수 없으니, 바꿀 곳을 글로 알려 준다\n"],
 ];
 export const missingEdits = EDITS.filter(([re]) => !re.test(PARTS_GUIDE)).map(([re]) => String(re));
@@ -79,7 +80,7 @@ export function createRemote({ keys, publicUrl, workers = 2, keepMs = 3600e3, pe
   const text = (t) => ({ content: [{ type: "text", text: t }] });
 
   function tools(who) {
-    const s = new McpServer({ name: "jbe-doc", version: "0.10.1" }, { instructions: INSTRUCTIONS });
+    const s = new McpServer({ name: "jbe-doc", version: "0.11.0" }, { instructions: INSTRUCTIONS });
     const job = (kind, answer) => async (args) => {
       const t0 = Date.now();
       try { const r = await run(kind, args); log(`${who} ${kind} 만듦 ${Date.now() - t0}ms`); return text(answer(r, args)); }

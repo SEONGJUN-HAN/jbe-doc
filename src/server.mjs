@@ -11,17 +11,19 @@ import { layoutNotes, readLayout, tocMistakes } from "./layout.mjs";
 import { diffLines, readReport } from "./read.mjs";
 import { leftovers, refreshToc, replaceText } from "./edit.mjs";
 import { generateLetter } from "./letter.mjs";
+import { generateNotice } from "./notice.mjs";
+import { copyNote, noteRtf, parseNote } from "./note.mjs";
 
 // 시험용: JBE_NO_HANGUL=1이면 한글을 켜지 않는다
 const measure = process.env.JBE_NO_HANGUL ? async () => { throw new Error("한글을 쓰지 않도록 설정됨"); } : measureInHangul;
 
-const server = new McpServer({ name: "jbe-doc", version: "0.10.1" }, {
+const server = new McpServer({ name: "jbe-doc", version: "0.11.0" }, {
   instructions:
     "전북특별자치도교육청 관행에 맞춘 개조식 보고서(계획서)를 HWPX로 만든다. 공식 표준 서식은 아니다(실제 공문서에서 뽑은 부품). 만드는 길은 두 가지다. " +
     "(1) 깔끔 보고서 generate_jbe_parts_report: 표지·목차가 있는 계획서·보고서. " +
     "(2) 한 장 보고서 generate_jbe_onepage: 완성된 보고서를 한 쪽으로 요약하거나(read_jbe_report로 원본을 읽음), 간단한 사안을 처음부터 한 쪽으로 간이 보고할 때. " +
     "둘의 작성법은 같다. 보고서에 딸린 시행 공문은 generate_jbe_letter, 이미 만든 보고서(사용자가 한글에서 고친 것 포함)의 글·숫자 바꾸기는 edit_jbe_report로 한다. " +
-    "결과 보고서·회의 자료 쓰는 법은 작성법의 [딸린 문서]에 있다. " +
+    "결과 보고서·회의 자료 쓰는 법은 작성법의 [딸린 문서]에 있다. 학부모에게 보내는 가정통신문은 generate_jbe_notice, 메신저 쪽지는 copy_jbe_note로 굵게·색을 입혀 클립보드에 담는다(파일 없음). " +
     " 먼저 list_jbe_parts로 작성법을 본다. 만든 뒤에는 view_in_hangul로 실제 한글에서 본 모양을 직접 확인하고, 제목만 남은 쪽·넘친 칸·거의 빈 쪽이 있으면 원고를 고쳐 다시 만든다. " +
     "한글이 없는 PC면 kordoc의 render_document로 대신한다(근사치).",
 });
@@ -169,6 +171,42 @@ server.registerTool("generate_jbe_letter", {
   if (output_path) await save(output_path, overwrite, async () => (r = await generateLetter(markdown, { sourcePath: source_path })));
   else r = await generateLetter(markdown, { sourcePath: source_path });
   return { content: [{ type: "text", text: (output_path ? `저장: ${output_path}\n` : "") + `제목: ${r.title}\n\n[붙여 넣을 본문]\n${r.text}` + (r.warnings.length ? `\n\n확인할 점:\n- ${r.warnings.join("\n- ")}` : "") }] };
+});
+
+server.registerTool("generate_jbe_notice", {
+  title: "가정통신문 만들기",
+  description: "학부모에게 보내는 가정통신문을 HWPX로 만든다. 머리 상자(학교·번호·담당), 제목, 안내 글, 학교장 이름이 들어가고, 회신서(참가 동의서·신청서·의견 조사서)가 있으면 자르는 선 아래에 붙인다. " +
+    "이 PC의 한글로 쪽수를 재어 한 쪽에 안 들어가면 회신서를 둘째 쪽에 따로 둔다. 문법이 보고서와 다르니 list_jbe_parts의 [가정통신문]을 먼저 본다.",
+  inputSchema: {
+    markdown: z.string().describe("가정통신문 원고(# 제목 / 학교: / 날짜: / 안내 글 / :::회신서)"),
+    output_path: z.string().describe("저장할 .hwpx 절대 경로"),
+    source_path: z.string().optional().describe("바탕이 된 계획서 .hwpx 절대 경로. 안내 글의 숫자가 계획서에 있는지 대조한다"),
+    overwrite: z.boolean().optional().describe("같은 이름의 파일을 덮어쓸지. 기본 false"),
+  },
+}, async ({ markdown, output_path, source_path, overwrite }) => {
+  checkSource(source_path, output_path);
+  const off = process.env.JBE_NO_HANGUL ? { count: measure, measure: null } : {};
+  const { warnings, size, pages, apart } = await save(output_path, overwrite, () => generateNotice(markdown, { sourcePath: source_path, ...off }));
+  return {
+    content: [{ type: "text", text: `저장: ${output_path} (${size}KB, ${pages ? `한글에서 ${pages}쪽${apart ? ", 회신서는 둘째 쪽" : ""}` : "쪽수 확인 못함"})` +
+      (warnings.length ? `\n확인할 점:\n- ${warnings.join("\n- ")}` : "") +
+      "\n다음: view_in_hangul(file_path=위 경로)로 실제 모양을 확인" }],
+  };
+});
+
+server.registerTool("copy_jbe_note", {
+  title: "메신저 쪽지 글 담기",
+  description: "JB메신저 쪽지 글에 굵게·밑줄·색을 입혀 이 PC의 클립보드에 담는다. 사용자가 쪽지 창에서 Ctrl+V로 붙여 넣는다. 쪽지를 보내거나 메신저를 건드리지 않는다. " +
+    "클립보드에 있던 것은 사라지니 사용자가 쪽지 글을 부탁했을 때만 쓴다. 작성법과 강조 규칙은 list_jbe_parts의 [메신저 쪽지·문자].",
+  inputSchema: {
+    text: z.string().max(5000).describe("쪽지 글. **굵게**, __밑줄__, {빨강:글}, {파랑:글}, {초록:글}, {회색:글}"),
+    font_size: z.number().min(9).max(14).optional().describe("글자 크기(pt). 기본 10"),
+  },
+}, async ({ text, font_size }) => {
+  const N = parseNote(text);
+  let done = "클립보드에 담음(굵게·색 포함). 쪽지 창의 내용 칸을 누르고 Ctrl+V로 붙여 넣으면 된다";
+  try { await copyNote(noteRtf(N, font_size), N.text); } catch (e) { done = `클립보드에 담지 못함(${e.message}). 아래 글을 복사해 쓰고 강조는 쪽지 창에서 직접 넣어야 한다`; }
+  return { content: [{ type: "text", text: `${done}\n\n[쪽지 글]\n${N.text}` + (N.warnings.length ? `\n\n확인할 점:\n- ${N.warnings.join("\n- ")}` : "") }] };
 });
 
 // 저장 공통: 경로를 확인하고, 있는 파일은 overwrite일 때만 덮어쓴다
