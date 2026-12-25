@@ -1,6 +1,7 @@
 // 깔끔 보고서(부품 조합) — 실제 공문서에서 뽑은 부품을 복제해 마크다운을 채운다.
 // kordoc을 쓰지 않는다(의존: jszip뿐).
 // 엔진·내장 서식의 원본은 src/parts/다. 공문만들기 HTML판에는 scripts/sync-parts.mjs로 내보낸다.
+import { bodyEnd, flow } from "./flow.mjs";
 import JSZip from "jszip";
 import { lintMarkdown, loneHeads } from "./lint.mjs";
 import { validateHwpx } from "./validate.mjs";
@@ -268,21 +269,27 @@ async function takeEvidence(markdown, load = loadPhotos, files = true) {
 
 /** 마크다운 → { buffer, warnings, tocPages, evidence }. front: 표지목차|표지|목차|없음. logo: 표지의 교육청 로고·표어.
  *  목차 쪽 번호는 한글로 두 번 확인해 모두 맞을 때만 넣는다. 틀린 번호보다 빈칸이 낫다 */
-export async function generateParts(markdown, { front = "표지목차", org, date, logo = true, evidence = false, sourcePath, measure = measureInHangul, photos: load, files, fill = true, tuck = true } = {}) {
+export async function generateParts(markdown, { front = "표지목차", org, date, logo = true, evidence = false, sourcePath, measure = measureInHangul, photos: load, files, fill = true, tuck = true, snug = true } = {}) {
   const f = { org, date, logo };
   if (front.includes("표지")) f.cover = dec(PRESET_FRONT.cover);
   if (front.includes("목차")) f.toc = dec(PRESET_FRONT.toc);
   const { ev, notes, photos } = await takeEvidence(markdown, load, files), src = ev.md;
   const stray = sourcePath ? strayNumbers(src, await readReport(sourcePath)) : [];
-  let r = await build(src, { front: f, photos, fill, tuck }), L = null, tocPages = null, why = "";
+  const opts = { front: f, photos, fill, tuck };
+  let r = await build(src, opts);
+  const pulled = snug ? await pullEnd(r, (lineSpacing) => build(src, { ...opts, lineSpacing })) : null, plain = r;
+  if (pulled) { r = pulled.r; opts.lineSpacing = pulled.lineSpacing; }
+  let L = null, tocPages = null, why = "";
   try {
     L = await readLayout(await measure(r.buffer));
+    // 한글로 재 보니 셈한 쪽수와 다르면 좁힌 보람이 없는 것이니 원래 간격으로 되돌린다
+    if (pulled && L.total !== pulled.total) { r = plain; delete opts.lineSpacing; L = await readLayout(await measure(r.buffer)); }
     if (f.toc) {
       const titles = parseMd(r.md).filter((b) => b.t === "chapter").map((b) => b.text.replace(/\*\*/g, ""));
       const got = chapterPages(L, titles);
       if (got.pages) {
         // 번호를 넣은 문서를 다시 열어, 쪽이 하나도 밀리지 않았고 목차에 적힌 글자까지 맞는지 본다
-        const r2 = await build(src, { front: { ...f, pages: got.pages }, photos, fill, tuck });
+        const r2 = await build(src, { ...opts, front: { ...f, pages: got.pages } });
         const L2 = await readLayout(await measure(r2.buffer));
         const again = chapterPages(L2, titles);
         const same = again.pages && again.pages.join() === got.pages.join() && L2.total === L.total && readToc(L2).rows.map((x) => x.page).join() === got.pages.join();
@@ -299,6 +306,18 @@ export async function generateParts(markdown, { front = "표지목차", org, dat
   if (stray.length) warnings.push(`원본에 없는 숫자 ${stray.length}개: ${stray.slice(0, 15).join(", ")}${stray.length > 15 ? " 등" : ""}. 새로 받은 실적이나 계산한 값인지, 짐작으로 적지 않았는지 확인`);
   const title = parseMd(r.md).find((b) => b.t === "title")?.text || "보고서";
   return { buffer: r.buffer, warnings, tocPages, evidence: evidence ? (await build(evidenceTable(ev, title), {})).buffer : null };
+}
+
+// 본문 마지막 쪽에 몇 줄만 넘어갔으면(4분의 1 미만) 본문의 줄 간격을 조금씩 좁혀 앞쪽으로 당긴다. 가장 덜 좁힌 것을 쓰고, 안 되면 그대로 둔다
+const SNUG = [157, 154, 151, 148, 145];
+async function pullEnd(r, make) {
+  const a = bodyEnd(await flow(r.buffer));
+  if (a.pages < 2 || a.fill >= 0.25) return null;
+  for (const lineSpacing of SNUG) {
+    const t = await make(lineSpacing), E = await flow(t.buffer);
+    if (bodyEnd(E).page < a.page) return { r: t, lineSpacing, total: E.total };
+  }
+  return null;
 }
 
 /** 한 장 보고서 → { buffer, warnings, pages }. 실제 한글로 쪽수를 재며 한 쪽에 들어가는 가장 여유 있는 간격을 고른다. pages: null이면 못 잼 */

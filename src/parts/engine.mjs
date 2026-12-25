@@ -565,7 +565,7 @@ function setCellLines(c, lines) {
 // ───────────── 생성 ─────────────
 // 휴먼명조의 반각 글자(공백~물결표) 폭, 1000이 전각. 줄이 어디서 나뉘는지 한글 없이 셈하는 데 쓴다(한글과 204줄 가운데 198줄이 같았음)
 const HM_ASCII = [500,203,500,656,504,750,770,289,312,312,500,500,270,500,270,312,500,500,500,500,500,500,500,500,500,500,270,270,500,500,500,430,777,660,602,641,680,625,582,703,680,258,395,645,578,781,691,715,574,688,652,496,625,676,664,934,711,672,598,320,312,320,363,500,324,508,543,484,508,523,391,516,555,250,266,523,250,797,551,512,539,539,402,410,340,539,539,723,488,512,453,293,203,293,500];
-const glyph = (ch) => { const c = ch.charCodeAt(0); return c >= 32 && c < 127 ? HM_ASCII[c - 32] / 1000 : 1; };
+export const glyph = (ch) => { const c = ch.charCodeAt(0); return c >= 32 && c < 127 ? HM_ASCII[c - 32] / 1000 : 1; };
 const OPENERS = "([{<‘“「『〈《【", CLOSERS = ")]}>.,!?:;%’”」』〉》】·";
 // 줄 나누기: chars = [{ ch, w }], first·rest = 첫 줄과 다음 줄들의 폭 → { starts(줄마다 첫 글자 자리), left(마지막 줄에 남는 폭) }
 // 영문·숫자 낱말은 통째로, 한글은 글자마다 나눈다(byWord면 낱말마다). 닫는 부호는 줄 첫머리에, 여는 괄호는 줄 끝에 오지 않는다. 줄 끝 공백은 폭에 넣지 않는다
@@ -654,7 +654,8 @@ export function buildSection(sec, header, blocks, opts = {}) {
     const preX = esc(pre).replace(/\t/g, lv.tabXml || "  ");
     const symRun = `<hp:run charPrIDRef="${lv.symCp}"><hp:t>${preX}</hp:t></hp:run>`;
     // 공백으로 들인 견본: 내어쓰기 = -(앞머리 폭). 탭으로 들인 견본은 견본 문단 모양 그대로
-    const pp = /\t/.test(pre) || opts.keepIndent ? lv.pp : H.withIntent(lv.pp, -Math.round(wOf(pre, lv.symCp)));
+    const base = opts.lineSpacing ? H.houseLine(lv.pp, opts.lineSpacing) : lv.pp;   // 본문 끝을 당길 때만(parts.mjs의 SNUG)
+    const pp = /\t/.test(pre) || opts.keepIndent ? base : H.withIntent(base, -Math.round(wOf(pre, lv.symCp)));
     return tuckTail(`<hp:p id="2147483648" paraPrIDRef="${pp}" styleIDRef="${lv.st || 0}" pageBreak="0" columnBreak="0" merged="0">${symRun}${runsXml(inl(text), lv.bodyCp)}</hp:p>`);
   };
   // 마지막 줄에 한두 글자만 남는 문단은 자간을 조금(-7까지) 줄여 앞줄로 당긴다(한글의 '자간 줄이기'와 같은 방식). 글머리는 그대로 두어 내어쓰기가 맞는다
@@ -1298,7 +1299,8 @@ export function buildSection(sec, header, blocks, opts = {}) {
   // 역할별 부품: 다른 문서에서 고른 부품이 있으면 그것을, 없으면 바탕 문서의 것을 쓴다
   const hasPart = (role) => !!(opts.blockData || {})[role];
   const roleXml = (role, idx) => (hasPart(role) ? blockXml(role) : clone(idx));
-  const spacer = () => A.spacerXml || `<hp:p id="2147483648" paraPrIDRef="0" styleIDRef="0" pageBreak="0" columnBreak="0" merged="0"><hp:run charPrIDRef="0"/></hp:p>`;
+  const spacer = () => (opts.lineSpacing ? spacer0().replace(/(paraPrIDRef=")(\d+)/, (_, a, pp) => a + H.houseLine(pp, opts.lineSpacing)) : spacer0());
+  const spacer0 = () => A.spacerXml || `<hp:p id="2147483648" paraPrIDRef="0" styleIDRef="0" pageBreak="0" columnBreak="0" merged="0"><hp:run charPrIDRef="0"/></hp:p>`;
 
   // 1) 머리 — 표지(선택) + 제목 + 기관명
   const titleB = blocks.find((b) => b.t === "title");

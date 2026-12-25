@@ -17,7 +17,7 @@ import { copyNote, noteRtf, parseNote } from "./note.mjs";
 // 시험용: JBE_NO_HANGUL=1이면 한글을 켜지 않는다
 const measure = process.env.JBE_NO_HANGUL ? async () => { throw new Error("한글을 쓰지 않도록 설정됨"); } : measureInHangul;
 
-const server = new McpServer({ name: "jbe-doc", version: "0.14.0" }, {
+const server = new McpServer({ name: "jbe-doc", version: "0.15.0" }, {
   instructions:
     "전북특별자치도교육청 관행에 맞춘 개조식 보고서(계획서)를 HWPX로 만든다. 공식 표준 서식은 아니다(실제 공문서에서 뽑은 부품). 만드는 길은 두 가지다. " +
     "(1) 깔끔 보고서 generate_jbe_parts_report: 표지·목차가 있는 계획서·보고서. " +
